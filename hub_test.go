@@ -42,15 +42,15 @@ var formats = map[string]suiteFormat{
 // The cases of the suite at the commit that scripts/fetch-references.sh pins, by family and by
 // format, as the hub's README counts them. A moved pin changes them, and shows here what it brings.
 var wantCases = map[string]int{
-	"alphabets": 554, "beyond-ascii": 312, "choice-length-limit": 311, "choice-trailing-bits": 62,
-	"first-fault": 35, "host-decoders": 149, "lengths": 70, "module-tables": 48, "no-utf8": 549, "octets": 724,
+	"alphabets": 554, "beyond-ascii": 320, "choice-length-limit": 411, "choice-trailing-bits": 62,
+	"first-fault": 35, "host-decoders": 149, "lengths": 70, "module-tables": 48, "no-utf8": 555, "octets": 724,
 	"options": 226, "padding": 145, "rfc-vectors": 28, "sampled": 600,
 }
 
-var wantFormats = map[string]int{"base64": 1105, "base64url": 842, "base32": 910, "base16": 956}
+var wantFormats = map[string]int{"base64": 1156, "base64url": 893, "base32": 916, "base16": 962}
 
 const (
-	wantCasesTotal = 3813
+	wantCasesTotal = 3927
 	// wantLoneSurrogates is the cases of the one capability this port declares that it lacks: a Go
 	// string is bytes, and a lone surrogate has none. TestWhatLooksLikeALoneSurrogate asks them
 	// with the three bytes of U+FFFD, which count as a lone surrogate does, and the answers are
@@ -62,7 +62,7 @@ const (
 	// wantOctets is the cases of the capability this port has: a case that holds octets, which
 	// the one read of a string serves, since a Go string holds any octets. They are run, and
 	// their number is asserted.
-	wantOctets = 549
+	wantOctets = 555
 )
 
 // The cases whose options an int of this platform cannot hold: the eight of 2^53 - 1 where an int
@@ -76,8 +76,8 @@ type result struct {
 	faults                                                           []string
 }
 
-// judgeHub asks the library every case of the suite of the hub checked out at hub. With lone set,
-// it asks the cases of a lone surrogate too, which the reader's text holds as U+FFFD.
+// judgeHub asks the library every case of the suite of the hub checked out at hub but those of a
+// lone surrogate. With lone set, it asks those too, which the reader's text holds as U+FFFD.
 func judgeHub(hub string, lone bool) (*result, error) {
 	cases, err := readSuite(hub, formats)
 	res := &result{cases: len(cases), perFamily: map[string]int{}, perFormat: map[string]int{}}

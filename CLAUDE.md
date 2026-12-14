@@ -117,7 +117,7 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate (`TestHub`).
   The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
-  none. It has `octets`, since a string holds any octets, and runs those 549. The three bytes of
+  none. It has `octets`, since a string holds any octets, and runs those 555. The three bytes of
   U+FFFD count as a lone surrogate does, and the 64 cases are asked with them, and pass
   (`TestWhatLooksLikeALoneSurrogate`). The counts are asserted, by family, by format and in all,
   and against the hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is
