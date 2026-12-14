@@ -1,0 +1,82 @@
+package octets
+
+import "fmt"
+
+// A Reason is why a text is refused. The reasons are the same in every port of the library, and
+// their text is the suite's. A later version may add one, so a switch over a Reason has a default.
+type Reason string
+
+const (
+	// ReasonLength: the number of characters is not a whole number of the encoding's quanta, 4 for
+	// base64 and base64url, 8 for base32 and 2 for base16. A character is a code point, so a
+	// continuation byte of UTF-8 counts none. It is judged before any character, and names no
+	// index: it is -1.
+	ReasonLength Reason = "LENGTH"
+	// ReasonCharacter: the character at the index is outside the alphabet, where one of it
+	// belongs. A space, a line break and a character beyond ASCII are each one, and so is a "="
+	// of base32 that is not in the run that ends the text.
+	ReasonCharacter Reason = "CHARACTER"
+	// ReasonPadding: padding that cannot end the text. In base64 and base64url it is misplaced
+	// within its quantum, and the index is the quantum's first "=". In base32 it is a run of "="
+	// at the end of a length that section 6 has no quantum for, and the index is the run's first.
+	ReasonPadding Reason = "PADDING"
+	// ReasonTrailing: a character after the padding of base64 or base64url. The index is the
+	// first after it. Base32 and base16 have none.
+	ReasonTrailing Reason = "TRAILING"
+)
+
+// A ParseError is the refusal of a text that is not of the encoding. It holds nothing of the text,
+// and its message quotes none of it.
+type ParseError struct {
+	// Reason is why the text is refused.
+	Reason Reason
+	// Index counts bytes from the start of the text given, and is -1 for a [ReasonLength], which
+	// names no place. The bytes before it are the text's, whatever they are.
+	Index int
+}
+
+// Error says what is wrong and where, and quotes none of the text.
+func (e *ParseError) Error() string {
+	switch e.Reason {
+	case ReasonLength:
+		return "octets: the text's length is not a whole number of quanta"
+	case ReasonCharacter:
+		return fmt.Sprintf("octets: no character of the alphabet at index %d", e.Index)
+	case ReasonPadding:
+		return fmt.Sprintf("octets: padding that cannot end the text, at index %d", e.Index)
+	case ReasonTrailing:
+		return fmt.Sprintf("octets: a character after the padding, at index %d", e.Index)
+	}
+	return fmt.Sprintf("octets: %s at index %d", e.Reason, e.Index)
+}
+
+// A Constraint is an option that a text breaks. Its text is the name of the option's field in
+// [ParserOptions]. A later version may add one, so a switch over a Constraint has a default.
+type Constraint string
+
+const (
+	// ConstraintMinLength: the text holds fewer octets than MinLength.
+	ConstraintMinLength Constraint = "MinLength"
+	// ConstraintMaxLength: the text holds more octets than MaxLength, or than the default of 16
+	// MiB where neither MaxLength nor Length is set.
+	ConstraintMaxLength Constraint = "MaxLength"
+	// ConstraintLength: the text holds other octets than Length says.
+	ConstraintLength Constraint = "Length"
+)
+
+// A ConstraintError is the refusal of a text for an option that the number of its octets breaks,
+// before any character of it is read, so the text may be of the encoding or not. It holds no text,
+// and only the number counted from its size.
+type ConstraintError struct {
+	// Constraint is the option that the number breaks, the first of MinLength, MaxLength and
+	// Length.
+	Constraint Constraint
+	// Count is the number of octets that the text holds if it is of the encoding, worked out from
+	// its size: the bytes of the text less the "=" that end it, at 6, 6, 5 or 4 bits a character.
+	Count int
+}
+
+// Error names the option and the number that breaks it.
+func (e *ConstraintError) Error() string {
+	return fmt.Sprintf("octets: the text holds %d octets, which %s refuses", e.Count, e.Constraint)
+}

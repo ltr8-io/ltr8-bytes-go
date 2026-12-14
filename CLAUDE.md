@@ -1,0 +1,179 @@
+# ltr8-bytes-go — RFC 4648 base encodings
+
+A Go package, `octets`, that reads and writes base64, base64url, base32 and base16, as RFC 4648
+defines them, strictly, and holds a read to a number of octets.
+
+`encoding.go` holds the `Encoding` and the write, `parse.go` the strict scan, the count and the
+decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. It has no
+dependency: the value is the language's own, a `[]byte` for the octets and a `string` for the text,
+and the package never hands a read to the standard library's decoders, which skip a line break and
+take more than RFC 4648's text. It writes with the standard library's encoders, which write what the
+RFC writes.
+
+`README.md` is the account a consumer reads.
+
+This repository is the Go port of the ltr8-bytes project, one library in several languages,
+managed from its hub, `../ltr8-bytes` ([ltr8-io/ltr8-bytes](https://github.com/ltr8-io/ltr8-bytes)).
+The hub holds what every port shares:
+
+- the issues, for every port: this repository takes none and keeps no list of outstanding work;
+- `conformance/` — the suite that says the ports agree;
+- `docs/surface.md` — each question's name in each language;
+- `docs/differences.md` — the differences that are deliberate;
+- `docs/releasing.md` — the rules every release keeps.
+
+Five rules are the project's:
+
+- **No port is the reference.** Where two ports differ is settled by RFC 4648, and never by what
+  another port answers. What the hub does not answer is asked there.
+- **The value's type is the language's, where it has one**: `[]byte` and `string`. The package
+  defines no type for either. It reads the text itself and adds what the language lacks as
+  functions over them.
+- **A read refuses with a typed error** that carries a stable reason and an index, or the option
+  broken. They are the contract between ports; the message is this port's own.
+- **A change starts from an issue at the hub**, which a commit and a pull request name as
+  `Refs ltr8-io/ltr8-bytes#N` and never close: an issue that names ports is closed at the hub,
+  when its fix is released in every port it names. No issue is opened here, and no pull request
+  is taken from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
+- **The version is the project's**, the same in every port. No file here holds one: a Go module's
+  version is its tag, and the owner agrees one first.
+
+## Build
+
+**This list is the CI job, in order** (`.github/workflows/ci.yml`).
+
+```bash
+./scripts/fetch-references.sh      # the hub's suite, at its pinned commit
+test -z "$(gofmt -l .)"
+go mod tidy -diff
+go vet ./...
+go test ./...
+go test -run '^$' -fuzz FuzzParse -fuzztime 30s -fuzzminimizetime 10x .
+GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
+```
+
+CI runs the job on Go 1.26.0, the oldest `go.mod` admits, named `Go 1.26`, and on the newest 1.27,
+named `Go 1.27`. `GOTOOLCHAIN=go1.26.0 go test ./...` runs another Go than the one installed.
+`go test -run '^$' -bench .` times a read of each kind at the greatest numbers of octets that the
+options admit, and a refusal of each kind over a text of that size.
+
+The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
+any other. **A suite that is not fetched fails the tests**, and is never skipped.
+`LTR8_HUB_BYTES` names another checkout of the hub, so that this port is tested on a change to the
+suite before the pin moves. A text that the fuzzing finds at fault is written to `testdata/fuzz/`,
+and is committed with the fix.
+
+## A change
+
+All work goes through a pull request: a branch off `main`, a pull request against `main`, and
+nothing committed to `main` directly. A commit to a branch waits for nothing. A pull request of code
+is assessed by an agent that did not write it. The manager merges it.
+
+Before a pull request, run these and report the results:
+
+1. **The CI job, every step and in its order** (Build), on both versions of Go. Count the cases the
+   suite's reader ran, and those it skipped.
+2. **A rule that an invariant names is broken, and its test is seen to fail.** A fix's test fails
+   without the fix.
+3. **Comments in every edited file say why, never what** (Conventions).
+4. **`README.md`, `CHANGELOG.md` and the invariants below say what the library now does.** A figure
+   of the README is measured again.
+5. **A change to the surface is a change to the hub's `docs/surface.md` too**, and a difference
+   from the other ports is an entry of its `docs/differences.md`.
+
+A commit ends with `Refs ltr8-io/ltr8-bytes#N`, where the hub has an issue, then the co-author
+line. CI is matched to the head commit: `gh run list --commit "$(git rev-parse HEAD)"`.
+
+## Releasing
+
+A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
+hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no
+tag is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**: no
+`go get`, `go install`, `go list -m` or `go mod download` of its path, and
+`GOPRIVATE=github.com/ltr8-io/*` is set in every command. A Go port is tagged only when every
+port of the project is ready. The steps are the standards' `docs/port-setup.md`, Go, Release.
+
+## Conventions
+
+- Go 1.26.0 and no dependency, for the tests too. No `unsafe`.
+- **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
+  "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
+  the one place a comment says what.
+- A behaviour is pinned by a test that asserts results exactly, and a message is compared whole.
+- No test reads a clock: a rule that a read looks no further than a place is held by giving the
+  inner function no more of the text. A time is measured by a benchmark, with the call alone in
+  the clock.
+- No literal control, BOM, NEL, LS or PS character in source or tests: an escape. A character
+  beyond ASCII in a Go source is an escape too.
+- Prose wraps at 100 columns, tables and URLs apart. `gofmt` wraps no line, so the length of a
+  comment is held by `TestLinesAreWithin100Columns`.
+- The least is public (`TestThePublicSurface`): a function can be added after 1.0.0 and not removed.
+
+## Invariants
+
+Each is easy to break silently; the test that holds it is named.
+
+- **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate (`TestHub`).
+  The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
+  none. It has `octets`, since a string holds any octets, and runs those 549. The three bytes of
+  U+FFFD count as a lone surrogate does, and the 64 cases are asked with them, and pass
+  (`TestWhatLooksLikeALoneSurrogate`). The counts are asserted, by family, by format and in all,
+  and against the hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is
+  not there fails, and `hubDirectory` never skips (`TestAMissingSuiteFails`). `suite_test.go` reads
+  a hub's suite and knows nothing of bytes, so that another port copies it.
+- **The reader fails what is wrong**: a planted wrong answer of each member, reason, index,
+  constraint, verdict, accepted octets and written text, and each fault of the suite's shape, fail
+  it (`TestAPlantedWrongAnswerFailsTheReader`).
+- **A text is read strictly**: the alphabet and the padding of RFC 4648 section 3.3, and nothing
+  else. A line break, a space, a character beyond ASCII and base32 in lower case are refused,
+  where the standard library's decoders and `encoding/json` take some of them, so they are never
+  called to read (`TestTheStandardLibraryReadsWhatThisRefuses`).
+- **The length counts code points and an index counts bytes.** A byte from 0x80 to 0xBF continues a
+  character and any other begins one, in a text that is no UTF-8 too, and the length is judged
+  before any character (`TestLengthCountsCodePointsAndAnIndexCountsBytes`,
+  `TestBytesThatAreNoUTF8`, `TestCharactersCountsLikeTheLoop`). A byte that follows whole quanta of
+  base64 is a character of the next quantum and not the end of the text
+  (`TestAByteAfterWholeQuantaIsNotTheEnd`).
+- **The default is 16 MiB of octets and the upper bound 128 MiB**, for each encoding, and one octet
+  more is refused (`TestTheDefaultAndTheUpperBound`). A `Length` needs no `MaxLength`
+  (`TestALengthNeedsNoMaxLength`).
+- **The options are judged first, from the size of the text alone**: its length and its last six
+  bytes, never a byte before them (`TestTheCountIsOfTheLengthAndTheLastSixBytes`,
+  `TestTheCountReadsTheEndOfTheTextAlone`, `TestTheCountOfEachSizeAndPadding`). A text that they
+  refuse is refused for that, whatever else is wrong with it (`TestHub`).
+- **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
+  (`TestWhichOptionRefuses`).
+- **Options that admit nothing make no parser**, each message compared whole, each rule broken
+  alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
+  (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
+  (`TestNothingOfTheCallerIsKept`).
+- **A refusal allocates its error alone, over a text of any length**: the text is scanned whole
+  before the octets are made (`TestARefusalOverALongTextAllocatesItsErrorAlone`). **`Valid`,
+  `Violation` and a parse of the empty text allocate nothing**, and a parse of any other makes
+  the octets once (`TestNoReadAllocatesWhereItNeedNot`).
+- **The octets are exactly their number and are the caller's**: no capacity beyond them, nothing
+  shared with another read, `nil` beside a refusal and empty, not `nil`, for the empty text
+  (`TestTheOctetsAreAnExactCopy`, `TestTheEmptyTextIsNoOctets`, `TestHub`).
+- **The read is held to a second reading**, apart from the library: regular expressions of the
+  form and of how far a text can be read, and the octets worked out as a string of bits. Random
+  texts and options, every short text over a small alphabet, the text that the library writes read
+  back, and `FuzzParse` ask both (`TestRandomTextsAgainstASecondReading`,
+  `TestEveryShortTextAgainstASecondReading`, `TestRandomOptionsAgainstASecondReading`,
+  `TestWrittenTextReadsBackAndIsTheStandardLibrarys`).
+- **The text written is RFC 4648's**, padded, base32 in upper case and base16 in lower, and the
+  caller's octets are not changed (`TestWriting`, `TestNothingOfTheCallerIsKept`).
+- **A message is compared whole**, and quotes none of the text (`TestMessages`). **No error holds
+  the text** (`TestErrorsHoldNoText`). A refusal is the `*ParseError` or the `*ConstraintError`
+  itself, never wrapped (`TestErrorsAreFoundByType`).
+- **A value that is no encoding panics**: `Encoding(0)`, an encoding past the four and the zero
+  `Parser` panic with a message that is compared, and no other value does (`TestZeroValues`).
+- **`Encodings()` is a new slice each time** (`TestEncodings`). **A `Parser` cannot be compared
+  with `==`** (`TestWhatCannotBeCompared`).
+- **The public surface is what `docs/surface.md` lists, and each name is documented**
+  (`TestThePublicSurface`), by kind as well: the types are their own, an error is a pointer's, and
+  the fields are exact, none embedded (`TestTheKindOfEachName`). The names of a reason and of a
+  constraint are the suite's (`TestTheNamesAreTheSuites`). **There is no dependency**
+  (`TestNoDependency`).
+- **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
+- **No literal control character, and no prose line past 100 columns**
+  (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
