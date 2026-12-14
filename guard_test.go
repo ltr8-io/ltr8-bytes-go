@@ -21,7 +21,8 @@ func guardedText(t *testing.T, n int) string {
 	size := (n+page-1)/page*page + page
 	mem, err := syscall.Mmap(-1, 0, size, syscall.PROT_NONE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 	if err != nil {
-		t.Skipf("no memory to map: %v", err) // Memory of the machine, not a fault of the library.
+		// A skip is not seen in the log, and nothing else holds the rule.
+		t.Fatalf("no memory to map: %v", err)
 	}
 	t.Cleanup(func() { _ = syscall.Munmap(mem) })
 	last := mem[size-page:]

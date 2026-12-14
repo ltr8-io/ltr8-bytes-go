@@ -26,8 +26,8 @@ import octets "github.com/ltr8-io/ltr8-bytes-go"
 
 An `Encoding` is one of `Base64`, `Base64URL`, `Base32` and `Base16`, and `Encodings()` lists them
 in the RFC's order, in a new slice. `String` names one as the suite does: `base64`, `base64url`,
-`base32` and `base16`, and `Encoding(0)` for a value that is none. Its zero value is no encoding,
-and a read or a write with it panics. A read gives the octets and an error. Beside an error the
+`base32` and `base16`, and `Encoding(0)` for a value that is none. The zero `Encoding` is none, and
+a read or a write with it panics. A read gives the octets and an error. Beside an error the
 octets are `nil`, and those of the empty text are empty and not `nil`:
 
 ```go
@@ -238,10 +238,10 @@ field as base64. Each is right where the text is of the encoding, and none holds
 - None has a limit. A text is read whole, and its octets made, whatever its size.
 - `hex.DecodeString` is strict, and refuses a space or an odd length. It reads either case.
 
-`octets` reads none of this but two things that the RFC leaves to a library: bits beyond the last
-octet, which it takes, and either case of base16. Where a caller reads a text from a document, a
-header or a database, this package is the one to ask, and the standard library's is the one to write
-with: its encoders write what RFC 4648 writes, which a test holds.
+`octets` reads none of this. It takes bits beyond the last octet, which section 3.5 leaves to a
+library, and base16 in either case, as section 8 says. Where a caller reads a text from a document,
+a header or a database, this package is the one to ask, and the standard library's is the one to
+write with: its encoders write what RFC 4648 writes, which a test holds.
 
 ## Requirements
 

@@ -49,9 +49,9 @@ type ParserOptions struct {
 
 // A Parser reads the text of an encoding as [Encoding.Parse] does, and refuses one whose octets
 // are fewer or more than its options allow. It holds nothing that a read changes, so any number of
-// goroutines may use one. The zero Parser has no encoding, and panics where it
-// reads. Two Parsers cannot be compared with ==, which does not compile, since parsers made from
-// different options may admit the same texts.
+// goroutines may use one. The zero Parser has no encoding, and panics where it reads. Two Parsers
+// cannot be compared with ==, which does not compile, since parsers made from different options
+// may admit the same texts.
 type Parser struct {
 	// Parsers made from different options may admit the same texts, and == would tell them apart.
 	_ [0]func()
