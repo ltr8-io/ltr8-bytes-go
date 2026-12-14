@@ -71,16 +71,9 @@ func characters(text string) int {
 	return len(text) - continuations
 }
 
-// scanned is called before a text is scanned, which a test sets, so that it can see whether a
-// judgement by the options came first. It is nil otherwise.
-var scanned func()
-
 // scanText finds the first fault of a text, by the encoding's own scan. It is a switch and not a
 // function held by the spec, since a call through a field makes the text escape to the heap.
 func (s *spec) scanText(text string) (Reason, int) {
-	if scanned != nil {
-		scanned()
-	}
 	switch s.bits {
 	case 6:
 		return s.scan64(text)

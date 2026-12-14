@@ -97,7 +97,7 @@ port of the project is ready. The steps are the standards' `docs/port-setup.md`,
 
 ## Conventions
 
-- Go 1.26.0 and no dependency, for the tests too. No `unsafe`.
+- Go 1.26.0 and no dependency, for the tests too. No `unsafe` but in `guard_test.go`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
   the one place a comment says what.
@@ -149,9 +149,14 @@ Each is easy to break silently; the test that holds it is named.
   alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
   (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
   (`TestNothingOfTheCallerIsKept`).
-- **A text is never scanned before the options judge it**, whatever the encoding
-  (`TestNoTextThatTheOptionsRefuseIsScanned`). The count of the greatest 32-bit size is the same on
-  every machine (`TestTheCountOfTheGreatestSize`).
+- **A text that the options refuse is not read, beyond its length and its last six bytes**,
+  whatever the encoding and the entry point. The test maps memory that faults, leaves the last 7
+  bytes of the text readable, and asks for the refusal, so a scan before the judgement or any read
+  of the text in the count is a failed test and no crash (`TestNoTextThatTheOptionsRefuseIsRead`,
+  `TestTheGuardedTextFaultsWhereItIsRead`). It is built for darwin and linux, and holds `unsafe`,
+  which no other file may.
+- **The count of the greatest 32-bit size is the same on every machine**
+  (`TestTheCountOfTheGreatestSize`).
 - **A refusal allocates its error alone, over a text of any length**: the text is scanned whole
   before the octets are made (`TestARefusalOverALongTextAllocatesItsErrorAlone`). **`Valid`,
   `Violation` and a parse of the empty text allocate nothing**, and a parse of any other makes

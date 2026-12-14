@@ -159,7 +159,7 @@ func TestNoDependency(t *testing.T) {
 			if strings.Contains(first, ".") && path != "github.com/ltr8-io/ltr8-bytes-go" {
 				t.Errorf("%s imports %s", name, path)
 			}
-			if path == "unsafe" || path == "reflect" && !strings.HasSuffix(name, "_test.go") {
+			if path == "unsafe" && name != "guard_test.go" || path == "reflect" && !strings.HasSuffix(name, "_test.go") {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}
