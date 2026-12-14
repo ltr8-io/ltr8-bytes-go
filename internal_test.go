@@ -1,6 +1,7 @@
 package octets
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -105,12 +106,51 @@ func TestCharactersCountsLikeTheLoop(t *testing.T) {
 	}
 }
 
-// The scan of a quantum is told a byte that is no character, so that its last line is not reached:
-// a quantum of four characters never gets there, and the fuzzing keeps it so.
-func TestAQuantumOfFourCharactersIsNotScannedSlowly(t *testing.T) {
+// The scan passes the texts of whole quanta that are of the encoding, the last of them padded, so
+// the line of scan64Quantum that follows the loop is not reached by one.
+func TestTheScanPassesTextsOfWholeQuanta(t *testing.T) {
 	for _, text := range []string{"AAAA", "AA==", "AAA=", "AAAAAAAA", "AAAAAA=="} {
-		if reason, index := Base64.spec().scan(Base64.spec(), text); reason != "" {
+		if reason, index := Base64.spec().scanText(text); reason != "" {
 			t.Errorf("%q: %s at %d", text, reason, index)
+		}
+	}
+}
+
+// The options are judged before the text is scanned, from its size alone. A text of whole quanta
+// that the options refuse is not scanned, by a read or by a check of it, whatever the encoding.
+func TestNoTextThatTheOptionsRefuseIsScanned(t *testing.T) {
+	scanned = func() { t.Error("a text that the options refuse was scanned") }
+	t.Cleanup(func() { scanned = nil })
+	l := limits{min: 0, max: 8, length: -1}
+	for _, encoding := range Encodings() {
+		s := encoding.spec()
+		// Of 16 octets at least, which a maximum of 8 refuses, and of no fault and of one.
+		text := strings.Repeat("A", 16*s.quantum)
+		for _, text := range []string{text, "$" + text[1:], text[:len(text)-1] + "$"} {
+			if _, err := s.read(text, l); err == nil {
+				t.Errorf("%d: a read of %d bytes is not refused", encoding, len(text))
+			}
+			if s.valid(text, l) {
+				t.Errorf("%d: %d bytes are valid", encoding, len(text))
+			}
+		}
+	}
+	// The hook is called, so that this test can fail: a text that is judged is scanned.
+	called := false
+	scanned = func() { called = true }
+	Base64.spec().read("AAAA", l)
+	if !called {
+		t.Error("the hook of the scan is never called")
+	}
+}
+
+// The count of a text of the greatest size that a 32-bit int holds is the same on every machine.
+// A count made in 32 bits wraps, and the figures are those of 64.
+func TestTheCountOfTheGreatestSize(t *testing.T) {
+	want := map[Encoding]int{Base64: 1610612735, Base64URL: 1610612735, Base32: 1342177279, Base16: 1073741823}
+	for encoding, count := range want {
+		if got := encoding.spec().countOf(math.MaxInt32, ""); got != count {
+			t.Errorf("%v: %d, want %d", encoding, got, count)
 		}
 	}
 }

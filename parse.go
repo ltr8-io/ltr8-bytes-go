@@ -8,8 +8,6 @@ type spec struct {
 	bits    uint // The bits in a character.
 	maxPad  int  // The most "=" that end a text, which the size of a text counts less.
 	table   [256]byte
-	scan    func(*spec, string) (Reason, int)
-	decode  func(*spec, []byte, string)
 }
 
 const none = 0xff // The table's value for a byte that is no character of the alphabet.
@@ -29,15 +27,9 @@ func makeSpec(quantum int, width uint, maxPad int, alphabet string) spec {
 	for i := range len(alphabet) {
 		s.table[alphabet[i]] = byte(i)
 	}
-	switch width {
-	case 6:
-		s.scan, s.decode = (*spec).scan64, (*spec).decode64
-	case 5:
-		s.scan, s.decode = (*spec).scan32, (*spec).decode32
-	default:
+	if width == 4 {
 		s.table['a'], s.table['b'], s.table['c'] = 10, 11, 12
 		s.table['d'], s.table['e'], s.table['f'] = 13, 14, 15
-		s.scan, s.decode = (*spec).scan16, (*spec).decode16
 	}
 	return s
 }
@@ -79,12 +71,43 @@ func characters(text string) int {
 	return len(text) - continuations
 }
 
+// scanned is called before a text is scanned, which a test sets, so that it can see whether a
+// judgement by the options came first. It is nil otherwise.
+var scanned func()
+
+// scanText finds the first fault of a text, by the encoding's own scan. It is a switch and not a
+// function held by the spec, since a call through a field makes the text escape to the heap.
+func (s *spec) scanText(text string) (Reason, int) {
+	if scanned != nil {
+		scanned()
+	}
+	switch s.bits {
+	case 6:
+		return s.scan64(text)
+	case 5:
+		return s.scan32(text)
+	}
+	return s.scan16(text)
+}
+
+// decodeText writes the octets of a text that scanText passed.
+func (s *spec) decodeText(dst []byte, text string) {
+	switch s.bits {
+	case 6:
+		s.decode64(dst, text)
+	case 5:
+		s.decode32(dst, text)
+	default:
+		s.decode16(dst, text)
+	}
+}
+
 // refusal answers the reason and the index of the text's refusal, or "" for a text of the encoding.
 // The length is judged before any character, in code points. A text of whole bytes may be short
 // of characters, so a fault that the scan finds is held to the length too.
 func (s *spec) refusal(text string) (Reason, int) {
 	if len(text)%s.quantum == 0 {
-		reason, index := s.scan(s, text)
+		reason, index := s.scanText(text)
 		if reason == "" || characters(text)%s.quantum == 0 {
 			return reason, index
 		}
@@ -93,7 +116,7 @@ func (s *spec) refusal(text string) (Reason, int) {
 	if characters(text)%s.quantum != 0 {
 		return ReasonLength, -1
 	}
-	return s.scan(s, text)
+	return s.scanText(text)
 }
 
 // scan64 finds the first fault of a text of base64 or base64url, judged from the left, of a length
@@ -186,7 +209,7 @@ func (s *spec) read(text string, l limits) ([]byte, error) {
 		return nil, &ParseError{reason, index}
 	}
 	octets := make([]byte, count)
-	s.decode(s, octets, text)
+	s.decodeText(octets, text)
 	return octets, nil
 }
 

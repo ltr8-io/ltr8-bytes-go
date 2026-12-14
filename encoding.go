@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"strings"
 )
 
@@ -27,6 +26,23 @@ const (
 	Base16
 )
 
+// String names the encoding as the suite does: "base64", "base64url", "base32" and "base16". A
+// value that is none of the four is "Encoding(0)", with its number, as the standard stringer
+// writes it.
+func (e Encoding) String() string {
+	switch e {
+	case Base64:
+		return "base64"
+	case Base64URL:
+		return "base64url"
+	case Base32:
+		return "base32"
+	case Base16:
+		return "base16"
+	}
+	return fmt.Sprintf("Encoding(%d)", uint8(e))
+}
+
 // Encodings answers the four encodings in the RFC's order, in a new slice.
 func Encodings() []Encoding {
 	return []Encoding{Base64, Base64URL, Base32, Base16}
@@ -39,13 +55,14 @@ func Encodings() []Encoding {
 //
 // A caller who holds the text as bytes writes Parse(string(octets)), since a string holds any
 // bytes.
+//
 // Parse panics where the encoding is none of the four.
 func (e Encoding) Parse(text string) ([]byte, error) {
 	return e.spec().read(text, defaultLimits)
 }
 
 // Valid reports whether text is one that [Encoding.Parse] reads. It makes no octets and allocates
-// nothing.
+// nothing. Valid panics where the encoding is none of the four.
 func (e Encoding) Valid(text string) bool {
 	return e.spec().valid(text, defaultLimits)
 }
@@ -56,33 +73,42 @@ func (e Encoding) Valid(text string) bool {
 // none of the four.
 func (e Encoding) Text(octets []byte) string {
 	e.spec() // Panics for no encoding.
+	if len(octets) == 0 {
+		return ""
+	}
 	// The standard library's EncodeToString makes the text twice, once as bytes and once as a
-	// string. A builder of the size makes it once.
+	// string. A builder of the size makes it once, from chunks that are written into a buffer on
+	// the stack. A chunk is a whole number of quanta, so only the last is padded.
 	var text strings.Builder
+	var buf [1024]byte
 	switch e {
-	case Base64:
-		text.Grow(base64.StdEncoding.EncodedLen(len(octets)))
-		writeAll(base64.NewEncoder(base64.StdEncoding, &text), octets)
-	case Base64URL:
-		text.Grow(base64.URLEncoding.EncodedLen(len(octets)))
-		writeAll(base64.NewEncoder(base64.URLEncoding, &text), octets)
+	case Base64, Base64URL:
+		enc := base64.StdEncoding
+		if e == Base64URL {
+			enc = base64.URLEncoding
+		}
+		text.Grow(enc.EncodedLen(len(octets)))
+		for len(octets) > 0 {
+			n := min(len(octets), 768)
+			text.Write(enc.AppendEncode(buf[:0], octets[:n]))
+			octets = octets[n:]
+		}
 	case Base32:
 		text.Grow(base32.StdEncoding.EncodedLen(len(octets)))
-		writeAll(base32.NewEncoder(base32.StdEncoding, &text), octets)
+		for len(octets) > 0 {
+			n := min(len(octets), 640)
+			text.Write(base32.StdEncoding.AppendEncode(buf[:0], octets[:n]))
+			octets = octets[n:]
+		}
 	default:
 		text.Grow(hex.EncodedLen(len(octets)))
-		writeAll(hex.NewEncoder(&text), octets)
+		for len(octets) > 0 {
+			n := min(len(octets), 512)
+			text.Write(hex.AppendEncode(buf[:0], octets[:n]))
+			octets = octets[n:]
+		}
 	}
 	return text.String()
-}
-
-// writeAll writes octets to an encoder that writes to a strings.Builder, which never fails, and
-// closes it, which pads.
-func writeAll(w io.Writer, octets []byte) {
-	_, _ = w.Write(octets)
-	if closer, ok := w.(io.Closer); ok {
-		_ = closer.Close()
-	}
 }
 
 // spec answers what is known of the encoding, and panics for a value that is none of the four.

@@ -25,9 +25,10 @@ import octets "github.com/ltr8-io/ltr8-bytes-go"
 ```
 
 An `Encoding` is one of `Base64`, `Base64URL`, `Base32` and `Base16`, and `Encodings()` lists them
-in the RFC's order, in a new slice. Its zero value is no encoding, and a read or a write with it
-panics. A read gives the octets and an error. Beside an error the octets are `nil`, and those of
-the empty text are empty and not `nil`:
+in the RFC's order, in a new slice. `String` names one as the suite does: `base64`, `base64url`,
+`base32` and `base16`, and `Encoding(0)` for a value that is none. Its zero value is no encoding,
+and a read or a write with it panics. A read gives the octets and an error. Beside an error the
+octets are `nil`, and those of the empty text are empty and not `nil`:
 
 ```go
 raw, err := octets.Base64.Parse("Zm9vYmFy")
@@ -48,6 +49,9 @@ is read in upper case alone. Writing is not limited.
 
 A text is a `string`, which holds any bytes, so one read serves a text and its octets. A caller who
 holds the text as bytes writes `octets.Base64.Parse(string(raw))`. The conversion copies.
+
+A `Parser` and an `Encoding` hold nothing that a read changes, so any number of goroutines may use
+one.
 
 The octets that a read gives are the caller's own: exactly their number, with no capacity beyond
 it, and they share nothing with the text or with another read.
@@ -205,14 +209,14 @@ laptop, `go test -bench .` measured:
 |---|---|---|---|
 | `Parse` of the greatest text, which makes the octets once | 86 ms, one allocation of 128 MiB | 195 ms | 162 ms |
 | `Valid` of it, which allocates nothing | 38 ms | 91 ms | 85 ms |
-| A refusal at the last character | 64 ms, and 24 bytes | 29 ms, and 24 bytes | 122 ms, and 24 bytes |
-| A refusal for the limit, the call alone | 240 ns, and 24 bytes | the same | the same |
+| A refusal at the last character | 63 ms, and 24 bytes | 123 ms, and 24 bytes | 116 ms, and 24 bytes |
+| A refusal for the limit, the call alone | 10 ns, and 24 bytes | the same | the same |
 
-A text that is refused at its last character is scanned whole first, so it costs a scan of the
-text and not less: about 2.8 GB of text a second in base64, 6.2 in base32 and 2.2 in base16 for the
-texts of the row, which are 179 MB, 179 MB and 268 MB. It allocates its error alone. A text that the
-limit refuses is not read, and costs 240 ns whatever its size, with the call alone in the clock.
-The figures move with the machine; the allocations do not, and a test holds them.
+A text that is refused at its last character is scanned whole first, so it costs a scan of the text
+and not less: about 2.8 GB of text a second in base64, 1.75 in base32 and 2.3 in base16 for the
+texts of the row, which are 179 MB, 215 MB and 268 MB. It allocates its error alone. A text that the
+limit refuses is not read, and costs about 10 ns whatever its size, with the call alone in the
+clock. The figures move with the machine; the allocations do not, and a test holds them.
 
 ## The standard library's own reads
 
@@ -229,14 +233,15 @@ field as base64. Each is right where the text is of the encoding, and none holds
 - `encoding/json` decodes a JSON string into a `[]byte` by `base64.StdEncoding`, so a text with a
   line feed in it is read, as it is by a field that a caller has not thought of. `encoding/json/v2`
   of Go 1.27 refuses `\r` and `\n` there, and reads base64 with bits beyond the last octet.
-- A decoder that refuses a text of the standard library answers the octets it had read beside the
+- A decoder of the standard library that refuses a text answers the octets it had read beside the
   error: `base64.StdEncoding.DecodeString("TQ==TQ==")` gives `M`. Here a refusal gives `nil`.
 - None has a limit. A text is read whole, and its octets made, whatever its size.
 - `hex.DecodeString` is strict, and refuses a space or an odd length. It reads either case.
 
-`octets` reads none of this. Where a caller reads a text from a document, a header or a database,
-this package is the one to ask, and the standard library's is the one to write with: its encoders
-write what RFC 4648 writes, which a test holds.
+`octets` reads none of this but two things that the RFC leaves to a library: bits beyond the last
+octet, which it takes, and either case of base16. Where a caller reads a text from a document, a
+header or a database, this package is the one to ask, and the standard library's is the one to write
+with: its encoders write what RFC 4648 writes, which a test holds.
 
 ## Requirements
 

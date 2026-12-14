@@ -545,3 +545,16 @@ func TestErrorsAreFoundByType(t *testing.T) {
 		t.Error("one error is found as the other")
 	}
 }
+
+// A check of a short text that a caller holds as bytes allocates nothing: the text does not escape
+// to the heap, as it did where the scan was called through a field of the spec.
+func TestValidOfShortBytesAllocatesNothing(t *testing.T) {
+	raw := []byte("AAAAAAAAAAAAAAAA")
+	for _, encoding := range octets.Encodings() {
+		var ok bool
+		if got := testing.AllocsPerRun(50, func() { ok = encoding.Valid(string(raw)) }); got != 0 {
+			t.Errorf("%v: %v allocations", encoding, got)
+		}
+		_ = ok
+	}
+}

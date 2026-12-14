@@ -2,6 +2,9 @@ package octets_test
 
 import (
 	"bytes"
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"reflect"
 	"strings"
@@ -393,4 +396,61 @@ func TestWhatCannotBeCompared(t *testing.T) {
 	if reflect.TypeFor[octets.Parser]().Comparable() {
 		t.Error("two Parsers can be compared with ==")
 	}
+}
+
+// An encoding is named as the suite names it, and a value that is none by its number.
+func TestEncodingNames(t *testing.T) {
+	for encoding, want := range map[octets.Encoding]string{
+		octets.Base64: "base64", octets.Base64URL: "base64url", octets.Base32: "base32", octets.Base16: "base16",
+		0: "Encoding(0)", 5: "Encoding(5)", 255: "Encoding(255)",
+	} {
+		if got := encoding.String(); got != want {
+			t.Errorf("%d: %q, want %q", uint8(encoding), got, want)
+		}
+		if got := fmt.Sprint(encoding); got != want {
+			t.Errorf("%d printed as %q, want %q", uint8(encoding), got, want)
+		}
+	}
+}
+
+// The text written is the host's, for every length of octets to some thousands, and the octets
+// that it reads back are the same.
+func TestTextIsTheHostsForEveryLength(t *testing.T) {
+	host := map[octets.Encoding]func([]byte) string{
+		octets.Base64:    base64.StdEncoding.EncodeToString,
+		octets.Base64URL: base64.URLEncoding.EncodeToString,
+		octets.Base32:    base32.StdEncoding.EncodeToString,
+		octets.Base16:    hex.EncodeToString,
+	}
+	raw := make([]byte, 5000)
+	for i := range raw {
+		raw[i] = byte(i*131 + i>>8)
+	}
+	for _, encoding := range octets.Encodings() {
+		for n := range len(raw) + 1 {
+			got := encoding.Text(raw[:n])
+			if want := host[encoding](raw[:n]); got != want {
+				t.Fatalf("%v, %d octets: %q, want %q", encoding, n, got, want)
+			}
+		}
+	}
+}
+
+// A write makes the text once and nothing else: one allocation at every size, and none for no
+// octets. A text that is grown by appending, cloned, or made from a copy of the octets costs more.
+func TestTextAllocatesTheTextAlone(t *testing.T) {
+	var sink string
+	for _, encoding := range octets.Encodings() {
+		for _, n := range []int{0, 1, 2, 3, 5, 100, 511, 512, 513, 639, 640, 641, 767, 768, 769, 1000, 5000, 100000} {
+			raw := make([]byte, n)
+			want := 1.0
+			if n == 0 {
+				want = 0
+			}
+			if got := testing.AllocsPerRun(20, func() { sink = encoding.Text(raw) }); got != want {
+				t.Errorf("%v, %d octets: %v allocations, want %v", encoding, n, got, want)
+			}
+		}
+	}
+	_ = sink
 }

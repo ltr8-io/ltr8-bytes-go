@@ -1,6 +1,7 @@
 package octets_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,27 +92,44 @@ func BenchmarkRefused(b *testing.B) {
 	for _, size := range benchSizes[1:] {
 		m := size.n - 16 - (size.n-16)%3 // Octets that make whole quanta, and leave room for more.
 		whole := textOfZeros(octets.Base64, m)
+		// Base32's quanta are 5 octets and 8 characters, so its text is made of its own.
+		m32 := m - m%5
+		whole32 := textOfZeros(octets.Base32, m32)
 		parser := parserFor(b, octets.Base64, size.n)
 		base32 := parserFor(b, octets.Base32, size.n)
 		base16 := parserFor(b, octets.Base16, size.n)
+		n, n32 := len(whole), len(whole32)
 		for _, tc := range []struct {
 			name   string
 			parser octets.Parser
 			text   string
+			reason octets.Reason // "" for a refusal by the options.
+			index  int
 		}{
-			{"over the limit", parserFor(b, octets.Base64, m-1), whole},
-			{"a character at the start", parser, "$" + whole[1:]},
-			{"a character at the end", parser, whole[:len(whole)-1] + "$"},
-			{"a length that is not whole", parser, whole + "A"},
-			{"a length that is not whole, beyond ASCII", parser, whole + "\U000000e9"},
-			{"a character beyond ASCII, of whole characters", parser, "\U000000e9" + whole[2:]},
-			{"padding inside the last quantum", parser, whole[:len(whole)-4] + "A=AA"},
-			{"a character after the padding", parser, whole + "AA==A" + "AAA"},
-			{"base32 of nothing but padding", base32, strings.Repeat("=", len(whole))},
-			{"base32 of one pad too many", base32, strings.Repeat("A", len(whole)-8) + "A======="},
-			{"base32 with a character at the end", base32, strings.Repeat("A", len(whole)-8) + "AAAAAAA$"},
-			{"base16 with a character at the end", base16, strings.Repeat("0", 2*m) + "g0"},
+			{"over the limit", parserFor(b, octets.Base64, m-1), whole, "", 0},
+			{"a character at the start", parser, "$" + whole[1:], octets.ReasonCharacter, 0},
+			{"a character at the end", parser, whole[:n-1] + "$", octets.ReasonCharacter, n - 1},
+			{"a length that is not whole", parser, whole + "A", octets.ReasonLength, -1},
+			{"a length that is not whole, beyond ASCII", parser, whole + "\u00e9", octets.ReasonLength, -1},
+			{"a character beyond ASCII, of whole characters", parser, "\u00e9AAA" + whole[4:], octets.ReasonCharacter, 0},
+			{"padding inside the last quantum", parser, whole[:n-4] + "A=AA", octets.ReasonPadding, n - 3},
+			{"a character after the padding", parser, whole + "AA==A" + "AAA", octets.ReasonTrailing, n + 4},
+			{"base32 of nothing but padding", base32, strings.Repeat("=", n32), octets.ReasonPadding, 0},
+			{"base32 of one pad too many", base32, whole32[:n32-8] + "A=======", octets.ReasonPadding, n32 - 7},
+			{"base32 with a character at the end", base32, whole32[:n32-1] + "$", octets.ReasonCharacter, n32 - 1},
+			{"base16 with a character at the end", base16, strings.Repeat("0", 2*m) + "g0", octets.ReasonCharacter, 2 * m},
 		} {
+			// The refusal is the one that the row names, so that no row times another.
+			_, err := tc.parser.Parse(tc.text)
+			var syntax *octets.ParseError
+			switch {
+			case tc.reason == "":
+				if _, ok := errors.AsType[*octets.ConstraintError](err); !ok {
+					b.Fatalf("%s: %v, want a refusal by the options", tc.name, err)
+				}
+			case !errors.As(err, &syntax) || syntax.Reason != tc.reason || syntax.Index != tc.index:
+				b.Fatalf("%s: %v, want %s at %d", tc.name, err, tc.reason, tc.index)
+			}
 			b.Run(size.name+"/"+tc.name, func(b *testing.B) {
 				b.SetBytes(int64(len(tc.text)))
 				b.ReportAllocs()

@@ -21,7 +21,7 @@ var wantSurface = []string{
 	"Base16", "Base32", "Base64", "Base64URL",
 	"Constraint", "ConstraintError", "ConstraintError.Constraint", "ConstraintError.Count",
 	"ConstraintError.Error", "ConstraintLength", "ConstraintMaxLength", "ConstraintMinLength",
-	"Encoding", "Encoding.Parse", "Encoding.Text", "Encoding.Valid", "Encodings",
+	"Encoding", "Encoding.Parse", "Encoding.String", "Encoding.Text", "Encoding.Valid", "Encodings",
 	"NewParser",
 	"ParseError", "ParseError.Error", "ParseError.Index", "ParseError.Reason",
 	"Parser", "Parser.Parse", "Parser.Valid", "Parser.Violation",
@@ -35,6 +35,7 @@ var (
 	_ func(octets.Encoding, string) ([]byte, error)                      = octets.Encoding.Parse
 	_ func(octets.Encoding, string) bool                                 = octets.Encoding.Valid
 	_ func(octets.Encoding, []byte) string                               = octets.Encoding.Text
+	_ func(octets.Encoding) string                                       = octets.Encoding.String
 	_ func(octets.Encoding, octets.ParserOptions) (octets.Parser, error) = octets.NewParser
 	_ func(octets.Parser, string) ([]byte, error)                        = octets.Parser.Parse
 	_ func(octets.Parser, string) bool                                   = octets.Parser.Valid
@@ -274,7 +275,7 @@ func TestTheKindOfEachName(t *testing.T) {
 		typ     reflect.Type
 		methods []string
 	}{
-		{reflect.TypeFor[octets.Encoding](), []string{"Parse", "Text", "Valid"}},
+		{reflect.TypeFor[octets.Encoding](), []string{"Parse", "String", "Text", "Valid"}},
 		{reflect.TypeFor[octets.Parser](), []string{"Parse", "Valid", "Violation"}},
 		{reflect.TypeFor[*octets.ParseError](), []string{"Error"}},
 		{reflect.TypeFor[*octets.ConstraintError](), []string{"Error"}},

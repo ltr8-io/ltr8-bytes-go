@@ -39,7 +39,7 @@ func (l limits) judge(count int) Constraint {
 type ParserOptions struct {
 	// MinLength admits a text of at least this many octets, 0 to 128 MiB.
 	MinLength *int
-	// MaxLength admits a text of at most this many octets, 0 to 128 MiB, which 0 admits the empty
+	// MaxLength admits a text of at most this many octets, 0 to 128 MiB, where 0 admits the empty
 	// text alone. Where it is not set it is 16 MiB, or no number where Length is set.
 	MaxLength *int
 	// Length admits a text of exactly this many octets, 0 to 128 MiB. It needs no MaxLength
@@ -48,7 +48,8 @@ type ParserOptions struct {
 }
 
 // A Parser reads the text of an encoding as [Encoding.Parse] does, and refuses one whose octets
-// are fewer or more than its options allow. The zero Parser has no encoding, and panics where it
+// are fewer or more than its options allow. It holds nothing that a read changes, so any number of
+// goroutines may use one. The zero Parser has no encoding, and panics where it
 // reads. Two Parsers cannot be compared with ==, which does not compile, since parsers made from
 // different options may admit the same texts.
 type Parser struct {

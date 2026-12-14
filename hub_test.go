@@ -379,6 +379,12 @@ func judge(c suiteCase, encoding octets.Encoding, parser octets.Parser, got []by
 		if string(constraint.Constraint) != camel(c.constraint) {
 			return fmt.Errorf("refused by %s, want %s", constraint.Constraint, camel(c.constraint))
 		}
+		// Where the text is of the encoding, the octets that it holds break the same option.
+		if raw, err := encoding.Parse(c.text); err == nil {
+			if named, ok := parser.Violation(raw); !ok || string(named) != camel(c.constraint) {
+				return fmt.Errorf("the octets of the text break %q, %v, want %s", named, ok, camel(c.constraint))
+			}
+		}
 	default:
 		if err != nil {
 			return fmt.Errorf("refused: %w", err)

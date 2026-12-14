@@ -55,7 +55,9 @@ GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 al
 CI runs the job on Go 1.26.0, the oldest `go.mod` admits, named `Go 1.26`, and on the newest 1.27,
 named `Go 1.27`. `GOTOOLCHAIN=go1.26.0 go test ./...` runs another Go than the one installed.
 `go test -run '^$' -bench .` times a read of each kind at the greatest numbers of octets that the
-options admit, and a refusal of each kind over a text of that size.
+options admit, and a refusal of each kind over a text of that size. A row of refusals checks the
+reason and the index of what it times, before the clock, and its text is of whole quanta of its own
+encoding, so that no row times another refusal. The call alone is in the clock.
 
 The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
 any other. **A suite that is not fetched fails the tests**, and is never skipped.
@@ -147,10 +149,16 @@ Each is easy to break silently; the test that holds it is named.
   alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
   (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
   (`TestNothingOfTheCallerIsKept`).
+- **A text is never scanned before the options judge it**, whatever the encoding
+  (`TestNoTextThatTheOptionsRefuseIsScanned`). The count of the greatest 32-bit size is the same on
+  every machine (`TestTheCountOfTheGreatestSize`).
 - **A refusal allocates its error alone, over a text of any length**: the text is scanned whole
   before the octets are made (`TestARefusalOverALongTextAllocatesItsErrorAlone`). **`Valid`,
   `Violation` and a parse of the empty text allocate nothing**, and a parse of any other makes
-  the octets once (`TestNoReadAllocatesWhereItNeedNot`).
+  the octets once (`TestNoReadAllocatesWhereItNeedNot`). A check of a short text held as bytes
+  allocates nothing (`TestValidOfShortBytesAllocatesNothing`). **A write allocates the text once, at
+  every size, and nothing for no octets**, and is the host's text for every length to 5,000
+  (`TestTextAllocatesTheTextAlone`, `TestTextIsTheHostsForEveryLength`).
 - **The octets are exactly their number and are the caller's**: no capacity beyond them, nothing
   shared with another read, `nil` beside a refusal and empty, not `nil`, for the empty text
   (`TestTheOctetsAreAnExactCopy`, `TestTheEmptyTextIsNoOctets`, `TestHub`).
@@ -165,6 +173,7 @@ Each is easy to break silently; the test that holds it is named.
 - **A message is compared whole**, and quotes none of the text (`TestMessages`). **No error holds
   the text** (`TestErrorsHoldNoText`). A refusal is the `*ParseError` or the `*ConstraintError`
   itself, never wrapped (`TestErrorsAreFoundByType`).
+- **An encoding is named as the suite names it** (`TestEncodingNames`).
 - **A value that is no encoding panics**: `Encoding(0)`, an encoding past the four and the zero
   `Parser` panic with a message that is compared, and no other value does (`TestZeroValues`).
 - **`Encodings()` is a new slice each time** (`TestEncodings`). **A `Parser` cannot be compared
