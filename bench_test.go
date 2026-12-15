@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	octets "github.com/ltr8-io/ltr8-bytes-go"
+	octets "ltr8.io/bytes"
 )
 
 // The sizes are the default, the upper bound and a small one, in octets. The time of a read is

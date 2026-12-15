@@ -21,7 +21,7 @@ The package's name is `octets`, and its import path ends in another, so the impo
 standard library's `bytes` is a package callers import too, which is why this one is not named so:
 
 ```
-import octets "github.com/ltr8-io/ltr8-bytes-go"
+import octets "ltr8.io/bytes"
 ```
 
 An `Encoding` is one of `Base64`, `Base64URL`, `Base32` and `Base16`, and `Encodings()` lists them
