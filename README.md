@@ -27,7 +27,8 @@ import octets "ltr8.io/bytes"
 An `Encoding` is one of `Base64`, `Base64URL`, `Base32` and `Base16`, and `Encodings()` lists them
 in the RFC's order, in a new slice. `String` names one as the suite does: `base64`, `base64url`,
 `base32` and `base16`, and `Encoding(0)` for a value that is none. The zero `Encoding` is none, and
-a read or a write with it panics. A read gives the octets and an error. Beside an error the
+a read or a write with it panics. A minor version may add an encoding; a caller that matches every
+encoding keeps a default arm. A read gives the octets and an error. Beside an error the
 octets are `nil`, and those of the empty text are empty and not `nil`:
 
 ```go
@@ -68,6 +69,8 @@ every port of the project, and its `Index` counts bytes from the start of the te
 | `ReasonCharacter` | a character outside the alphabet where one belongs: a space, a line break, any character beyond ASCII, a `=` of base32 outside the run that ends it | that character |
 | `ReasonPadding` | padding that cannot end the text: in base64 and base64url, a `=` that begins a quantum, follows its first character, or follows its second with no second `=`; in base32, a run of `=` that no quantum of section 6 ends with | the first `=` |
 | `ReasonTrailing` | a character after the padding, in base64 and base64url | the first after it |
+
+A minor version may add a reason; a caller that matches every reason keeps a default arm.
 
 Base32 gives no `ReasonTrailing`, and base16 only the first two. A character is a code point, and
 the length counts code points. The length is judged before any character, so `éAAA` is refused for

@@ -9,7 +9,8 @@ import (
 )
 
 // An Encoding is one of the four of RFC 4648. Its zero value is no encoding, and a read or a write
-// with it panics: there is no default to fall back on.
+// with it panics: there is no default to fall back on. A minor version may add an encoding, so a
+// switch over an Encoding has a default.
 type Encoding uint8
 
 const (
