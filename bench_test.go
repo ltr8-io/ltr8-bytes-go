@@ -107,6 +107,8 @@ func BenchmarkRefused(b *testing.B) {
 			index  int
 		}{
 			{"over the limit", parserFor(b, octets.Base64, m-1), whole, "", 0},
+			{"base32 over the limit", parserFor(b, octets.Base32, m32-1), whole32, "", 0},
+			{"base16 over the limit", parserFor(b, octets.Base16, m-1), strings.Repeat("0", 2*m), "", 0},
 			{"a character at the start", parser, "$" + whole[1:], octets.ReasonCharacter, 0},
 			{"a character at the end", parser, whole[:n-1] + "$", octets.ReasonCharacter, n - 1},
 			{"a length that is not whole", parser, whole + "A", octets.ReasonLength, -1},

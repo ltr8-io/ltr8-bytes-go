@@ -253,8 +253,9 @@ func TestLengthCountsCodePointsAndAnIndexCountsBytes(t *testing.T) {
 	}
 }
 
-// A text may hold bytes that are no UTF-8, since a string holds any, and a byte from 0x80 to 0xBF
-// continues a character in the count and any other begins one. Each is outside every alphabet.
+// A text may hold bytes that are no UTF-8, since a string holds any, and each maximal subpart of an
+// ill-formed sequence (Unicode section 3.9) is one character in the count. Each byte of one is
+// outside every alphabet, and an index counts bytes.
 func TestBytesThatAreNoUTF8(t *testing.T) {
 	for _, tc := range []struct {
 		encoding octets.Encoding
@@ -262,31 +263,35 @@ func TestBytesThatAreNoUTF8(t *testing.T) {
 		reason   octets.Reason
 		index    int
 	}{
-		{octets.Base64, "\x80AAAA", octets.ReasonCharacter, 0}, // 4 characters: a continuation counts none.
-		{octets.Base64, "\x80AAA", octets.ReasonLength, -1},
-		{octets.Base64, "AAAA\x80", octets.ReasonCharacter, 4}, // Whole quanta, and a byte that follows.
-		{octets.Base64, "AAAAAAAA\xbf", octets.ReasonCharacter, 8},
-		{octets.Base64, "AAAA\xff", octets.ReasonLength, -1}, // 0xFF begins a character: 5.
+		{octets.Base64, "\x80AAAA", octets.ReasonLength, -1}, // 5 characters: BF alone is one.
+		{octets.Base64, "\x80AAA", octets.ReasonCharacter, 0},
+		{octets.Base64, "AAAA\x80", octets.ReasonLength, -1},
+		{octets.Base64, "AAAAAAAA\xbf", octets.ReasonLength, -1},
+		{octets.Base64, "AAAA\xff", octets.ReasonLength, -1}, // 0xFF is one.
 		{octets.Base64, "AAA\xff", octets.ReasonCharacter, 3},
 		{octets.Base64, "AAA\xc3", octets.ReasonCharacter, 3},         // A lead byte with no continuation is one.
-		{octets.Base64, "AAA\xf0\x9f\x98", octets.ReasonCharacter, 3}, // So is a sequence cut short.
-		{octets.Base64, "AAA\xc0\x80", octets.ReasonCharacter, 3},     // And an overlong one.
-		{octets.Base64, "AAA\xed\xa0\x80", octets.ReasonCharacter, 3}, // The three bytes of a lone surrogate.
+		{octets.Base64, "AAA\xf0\x9f\x98", octets.ReasonCharacter, 3}, // So is a sequence cut short: one subpart.
+		{octets.Base64, "AAA\xe2\x82", octets.ReasonCharacter, 3},     // E2 82 is one.
+		{octets.Base64, "AA\xe2\x82", octets.ReasonLength, -1},
+		{octets.Base64, "AAA\xc0\x80", octets.ReasonLength, -1},     // C0 and 80 are each one: 5.
+		{octets.Base64, "AAA\xed\xa0\x80", octets.ReasonLength, -1}, // The encoded surrogate is three: 6.
 		{octets.Base64, "AA\xed\xa0\x80", octets.ReasonLength, -1},
+		{octets.Base64, "A\xed\xa0\x80", octets.ReasonCharacter, 1}, // 4.
 		{octets.Base64, "AAA\x00", octets.ReasonCharacter, 3},
 		{octets.Base64, "AA==\x80\x80\x80\x80", octets.ReasonTrailing, 4},
-		{octets.Base64, "AA==\x80AAA", octets.ReasonLength, -1},
-		{octets.Base64, "AA=\x80", octets.ReasonLength, -1},
+		{octets.Base64, "AA==\x80AAA", octets.ReasonTrailing, 4},
+		{octets.Base64, "AA=\x80", octets.ReasonPadding, 2},
 		{octets.Base64, "AA=\xc3\x80", octets.ReasonPadding, 2},
-		{octets.Base64, "A=\x80\x80", octets.ReasonLength, -1},
-		{octets.Base32, "AAAAAAA\x80A", octets.ReasonCharacter, 7},
-		{octets.Base32, "AAAAAAA\x80", octets.ReasonLength, -1},
-		{octets.Base32, "AAAAAAAA\xbf", octets.ReasonCharacter, 8},
+		{octets.Base64, "A=\x80\x80", octets.ReasonPadding, 1},
+		{octets.Base32, "AAAAAAA\x80A", octets.ReasonLength, -1},
+		{octets.Base32, "AAAAAAA\x80", octets.ReasonCharacter, 7},
+		{octets.Base32, "AAAAAAAA\xbf", octets.ReasonLength, -1},
 		{octets.Base32, "AAAAAA\xc3\xa9=", octets.ReasonCharacter, 6},
 		{octets.Base32, "AAAAA\u00e9==", octets.ReasonPadding, 7},
-		{octets.Base16, "0\x80", octets.ReasonLength, -1},
-		{octets.Base16, "00\x80", octets.ReasonCharacter, 2},
-		{octets.Base16, "\x8000", octets.ReasonCharacter, 0},
+		{octets.Base16, "0\x80", octets.ReasonCharacter, 1},
+		{octets.Base16, "00\x80", octets.ReasonLength, -1},
+		{octets.Base16, "\x8000", octets.ReasonLength, -1},
+		{octets.Base16, "\xe2\x820", octets.ReasonCharacter, 0},
 		{octets.Base16, "\xff\xff", octets.ReasonCharacter, 0},
 	} {
 		if reason, index := refusal(t, tc.encoding, tc.text); reason != tc.reason || index != tc.index {
@@ -411,14 +416,14 @@ func TestMessages(t *testing.T) {
 	character := "octets: no character of the alphabet at index %d"
 	padding := "octets: padding that cannot end the text, at index %d"
 	trailing := "octets: a character after the padding, at index %d"
-	length := "octets: the text's length is not a whole number of quanta"
+	length := "octets: the text's length, %d code points, is not a whole number of quanta"
 	at := func(format string, i int) string { return strings.Replace(format, "%d", strconv.Itoa(i), 1) }
 	for _, tc := range []struct {
 		encoding   octets.Encoding
 		text, want string
 	}{
-		{octets.Base64, "A", length},
-		{octets.Base64, "\u00e9AA", length},
+		{octets.Base64, "A", at(length, 1)},
+		{octets.Base64, "\u00e9AA", at(length, 3)},
 		{octets.Base64, "$AAA", at(character, 0)},
 		{octets.Base64, "AA\u00e9A", at(character, 2)},
 		{octets.Base64, "AAA\U0001F600", at(character, 3)},
@@ -431,15 +436,15 @@ func TestMessages(t *testing.T) {
 		{octets.Base64, "AA==AAAA", at(trailing, 4)},
 		{octets.Base64, "AAAAAA==\u00e9AAA", at(trailing, 8)},
 		{octets.Base64, "AAA=\U0001F600AAA", at(trailing, 4)},
-		{octets.Base32, "AAAAAAA", length},
+		{octets.Base32, "AAAAAAA", at(length, 7)},
 		{octets.Base32, "AAAAAAA\u00e9", at(character, 7)},
 		{octets.Base32, "AAAAAAA=AAAAAAAA", at(character, 7)},
 		{octets.Base32, "\U0001F600AAAAAAA", at(character, 0)},
 		{octets.Base32, "AAAAAAAAA=======", at(padding, 9)},
 		{octets.Base32, "AAAAAAAA========", at(padding, 8)},
 		{octets.Base32, "A=======", at(padding, 1)},
-		{octets.Base16, "0", length},
-		{octets.Base16, "\u00e9", length},
+		{octets.Base16, "0", at(length, 1)},
+		{octets.Base16, "\u00e9", at(length, 1)},
 		{octets.Base16, "0g", at(character, 1)},
 		{octets.Base16, "00\u00e9\u00e9", at(character, 2)},
 	} {
@@ -459,8 +464,8 @@ func TestMessages(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: -1}, length},
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: 7}, length},
+		{&octets.ParseError{Reason: octets.ReasonLength, Index: -1}, "octets: the text's length is not a whole number of quanta"},
+		{&octets.ParseError{Reason: octets.ReasonLength, Index: 7}, "octets: the text's length is not a whole number of quanta"},
 		{&octets.ParseError{Reason: octets.ReasonCharacter, Index: 3}, at(character, 3)},
 		{&octets.ParseError{Reason: octets.ReasonPadding, Index: 12}, at(padding, 12)},
 		{&octets.ParseError{Reason: octets.ReasonTrailing, Index: 0}, at(trailing, 0)},
@@ -484,7 +489,8 @@ func TestMessages(t *testing.T) {
 	}{
 		{octets.ParserOptions{MinLength: new(4)}, "TWFu", "octets: the text holds 3 octets, which MinLength refuses"},
 		{octets.ParserOptions{MaxLength: new(1)}, "TW$=", "octets: the text holds 2 octets, which MaxLength refuses"},
-		{octets.ParserOptions{Length: new(4)}, "\u00e9\u00e9", "octets: the text holds 3 octets, which Length refuses"},
+		{octets.ParserOptions{Length: new(4)}, "\u00e9\u00e9", "octets: the text holds 1 octets, which Length refuses"},
+		{octets.ParserOptions{Length: new(4)}, "\U0001F600\U0001F600\U0001F600\U0001F600", "octets: the text holds 3 octets, which Length refuses"},
 		{octets.ParserOptions{MaxLength: new(0)}, "TQ==", "octets: the text holds 1 octets, which MaxLength refuses"},
 	} {
 		parser, err := octets.NewParser(octets.Base64, tc.options)
@@ -518,8 +524,16 @@ func TestErrorsHoldNoText(t *testing.T) {
 				t.Errorf("%v.%s is a %v, which may hold the text", typ, typ.Field(i).Name, kind)
 			}
 		}
-		if typ.NumField() != 2 {
-			t.Errorf("%v has %d fields", typ, typ.NumField())
+		// The two exported fields, and in a ParseError an unexported int for the length that its
+		// message states.
+		exported := 0
+		for i := range typ.NumField() {
+			if typ.Field(i).IsExported() {
+				exported++
+			}
+		}
+		if exported != 2 || typ.NumField() > 3 || typ.NumField() == 3 && typ != reflect.TypeFor[octets.ParseError]() {
+			t.Errorf("%v has %d fields, %d exported", typ, typ.NumField(), exported)
 		}
 	}
 }

@@ -33,63 +33,51 @@ func guardedText(t *testing.T, n int) string {
 	return unsafe.String(&mem[size-page+7-n], n)
 }
 
-// The options are judged before the text is scanned, from its size alone: its length and the 6
-// bytes at most that end it. The text here is of whole quanta and of the encoding's own alphabet at
-// its end, and no byte before them can be read, so a judgement that reads one is a fault, which is
-// a failed test and no crash. A read of a text that the options refuse is a *ConstraintError, from
-// the spec, from the Encoding and from a Parser of each option that refuses it.
-func TestNoTextThatTheOptionsRefuseIsRead(t *testing.T) {
+// readsOf runs f and says whether it read a byte that the guard keeps unreadable.
+func readsOf(f func()) (faulted bool) {
+	defer func() { faulted = recover() != nil }()
+	f()
+	return false
+}
+
+// A text that the limits admit is not read for them. A text of n bytes holds n/4 code points at
+// least and n at most, so where the limits admit the number of octets of both, it is judged from
+// its length and the 6 bytes at most that end it, which is all that can be read of the text here.
+// The text is of whole quanta and of the encoding's own alphabet at its end, so that its padding is
+// known. A fault is a failed test and no crash.
+func TestNoTextThatTheLimitsAdmitIsReadForThem(t *testing.T) {
 	debug.SetPanicOnFault(true)
 	t.Cleanup(func() { debug.SetPanicOnFault(false) })
 	for _, encoding := range Encodings() {
 		s := encoding.spec()
-		// Past the default maximum, of whole quanta.
-		n := (defaultMaxLength*8/int(s.bits)/s.quantum + 2) * s.quantum
+		// The greatest text of whole quanta whose every count is within the default maximum.
+		n := (defaultMaxLength * 8 / int(s.bits) / s.quantum) * s.quantum
 		text := guardedText(t, n)
-		upper := upperBound
-		max, exactly := 8, 8
-		parsers := map[string]ParserOptions{
-			"MaxLength": {MaxLength: &max},
-			"Length":    {Length: &exactly},
-			"MinLength": {MinLength: &upper, MaxLength: &upper},
-		}
-		attempt := func(what string, f func() (any, error)) {
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("%v, %s: the text was read: %v", encoding, what, r)
-				}
-			}()
-			_, err := f()
-			if _, ok := err.(*ConstraintError); !ok {
-				t.Errorf("%v, %s: %v, want a *ConstraintError", encoding, what, err)
+		most := s.octetsOf(n, 0)
+		least := s.octetsOf((n+3)/4, 0)
+		for name, l := range map[string]limits{
+			"the default":        defaultLimits,
+			"a minimum, its own": {least, defaultMaxLength, -1},
+			"a maximum, its own": {0, most, -1},
+			"both":               {least, most, -1},
+		} {
+			var constraint Constraint
+			if readsOf(func() { _, _, constraint = s.judgeText(text, l) }) {
+				t.Errorf("%v, %s: the text was read", encoding, name)
+			}
+			if constraint != "" {
+				t.Errorf("%v, %s: refused for %s", encoding, name, constraint)
 			}
 		}
-		attempt("spec.read", func() (any, error) { return s.read(text, defaultLimits) })
-		attempt("Encoding.Parse", func() (any, error) { return encoding.Parse(text) })
-		attempt("spec.valid", func() (any, error) {
-			if s.valid(text, defaultLimits) {
-				t.Errorf("%v: valid", encoding)
+		// One octet beyond what it admits, and the text must be counted: the guard faults.
+		for name, l := range map[string]limits{
+			"a minimum just above": {least + 1, defaultMaxLength, -1},
+			"a maximum just below": {0, most - 1, -1},
+			"an exact number":      {0, defaultMaxLength, most},
+		} {
+			if !readsOf(func() { s.judgeText(text, l) }) {
+				t.Errorf("%v, %s: the text was not read, and its number is not known", encoding, name)
 			}
-			return nil, &ConstraintError{}
-		})
-		attempt("Encoding.Valid", func() (any, error) {
-			if encoding.Valid(text) {
-				t.Errorf("%v: valid", encoding)
-			}
-			return nil, &ConstraintError{}
-		})
-		for name, options := range parsers {
-			parser, err := NewParser(encoding, options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			attempt("Parser "+name, func() (any, error) { return parser.Parse(text) })
-			attempt("Parser "+name+" Valid", func() (any, error) {
-				if parser.Valid(text) {
-					t.Errorf("%v, %s: valid", encoding, name)
-				}
-				return nil, &ConstraintError{}
-			})
 		}
 	}
 }
@@ -111,5 +99,40 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 	}
 	if !read(0) {
 		t.Error("the first byte was readable")
+	}
+}
+
+// A text that the options refuse by its size is refused by Valid unread, as is one whose size is no
+// whole number of quanta: a text that the scan accepts is ASCII, so Valid has no code point to
+// count. A text within the options is scanned, which the guard faults on.
+func TestNoTextThatTheOptionsRefuseIsReadByValid(t *testing.T) {
+	debug.SetPanicOnFault(true)
+	t.Cleanup(func() { debug.SetPanicOnFault(false) })
+	for _, encoding := range Encodings() {
+		s := encoding.spec()
+		within := (defaultMaxLength * 8 / int(s.bits) / s.quantum) * s.quantum
+		for name, tc := range map[string]struct {
+			n     int
+			l     limits
+			valid bool
+			reads bool
+		}{
+			"above the default maximum":       {within + s.quantum, defaultLimits, false, false},
+			"above a maximum of 1":            {within, limits{0, 1, -1}, false, false},
+			"below a minimum above its size":  {s.quantum, limits{s.octetsOf(s.quantum, 0) + 1, defaultMaxLength, -1}, false, false},
+			"of an exact number it is not":    {within, limits{0, defaultMaxLength, 1}, false, false},
+			"of no whole quantum":             {within + 1, defaultLimits, false, false},
+			"of no whole quantum, by a lot":   {within - 1, defaultLimits, false, false},
+			"within the default, which scans": {within, defaultLimits, true, true},
+		} {
+			text := guardedText(t, tc.n)
+			var valid bool
+			if got := readsOf(func() { valid = s.valid(text, tc.l) }); got != tc.reads {
+				t.Errorf("%v, %s: read is %v, want %v", encoding, name, got, tc.reads)
+			}
+			if !tc.reads && valid != tc.valid {
+				t.Errorf("%v, %s: valid is %v", encoding, name, valid)
+			}
+		}
 	}
 }

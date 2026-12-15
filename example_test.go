@@ -32,7 +32,7 @@ func ExampleEncoding_Parse() {
 	fmt.Println(err)
 	// Output:
 	// CHARACTER 4
-	// octets: the text's length is not a whole number of quanta
+	// octets: the text's length, 7 code points, is not a whole number of quanta
 }
 
 func ExampleEncoding_Parse_range() {

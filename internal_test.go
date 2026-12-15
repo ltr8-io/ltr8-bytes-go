@@ -4,59 +4,24 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	units "ltr8.io/unicode-units"
 )
 
-// The number of octets is worked out from a text's size alone: the length and, at most, the bytes
-// that end it. No clock is read. A text that has the same length and the same end has the same
-// count, whatever else it holds, and the options are judged from it before any character is.
-func TestTheCountReadsTheEndOfTheTextAlone(t *testing.T) {
-	for _, encoding := range Encodings() {
-		s := encoding.spec()
-		for _, n := range []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 100, 1 << 16, 1<<20 + 3} {
-			for _, tail := range []string{"", "=", "==", "===", "=======", "A=", "A==", "A=A=", "\u00e9=="} {
-				if len(tail) > n {
-					continue
-				}
-				// The count of the same size and end, by heads that differ in every way.
-				heads := []string{
-					strings.Repeat("A", n-len(tail)), strings.Repeat("\u00e9", (n-len(tail))/2) + strings.Repeat("-", (n-len(tail))%2),
-					strings.Repeat("\x00", n-len(tail)),
-				}
-				want := s.count(heads[0] + tail)
-				for _, head := range heads {
-					if got := s.count(head + tail); got != want {
-						t.Errorf("%d: a text of %d bytes ending %q counts %d and %d", encoding, n, tail, want, got)
-					}
-				}
-			}
-		}
+// exact answers the number of octets that text stands for, counted in code points by the options: a
+// maximum of 0 refuses every text with a number above 0, and states it. A text that holds no octet
+// is not refused, and answers 0.
+func exact(s *spec, text string) int {
+	count, _, constraint := s.judgeText(text, limits{0, 0, -1})
+	if constraint == "" {
+		return 0
 	}
-}
-
-// The judgement by the options is given a text's length and its last six bytes at most, and the
-// count is the same as of the text itself: nothing else of the text can change it. A sum or a scan
-// of the bytes before the end would need the bytes, which the inner function is not given.
-func TestTheCountIsOfTheLengthAndTheLastSixBytes(t *testing.T) {
-	for _, encoding := range Encodings() {
-		s := encoding.spec()
-		for _, n := range []int{0, 1, 5, 6, 7, 8, 9, 100, 1<<20 + 5} {
-			for _, end := range []string{"", "A", "=", "A=", "==", "A==", "=A=", "=======", "AAAAAA", "A\x80==", "\xff\xff=="} {
-				if len(end) > n {
-					continue
-				}
-				tail := end[max(0, len(end)-6):]
-				text := strings.Repeat("\x80", n-len(end)) + end
-				if got, want := s.count(text), s.countOf(n, tail); got != want {
-					t.Errorf("%d: a text of %d bytes ending %q counts %d, and by its length and end %d",
-						encoding, n, end, got, want)
-				}
-			}
-		}
-	}
+	return count
 }
 
 // The count, by the contract's words, for the sizes of the four encodings and the padding each
-// takes off. A text that is no encoding's has a count as well.
+// takes off, in code points: a character beyond ASCII is one, whatever its bytes. A text that is no
+// encoding's has a count as well.
 func TestTheCountOfEachSizeAndPadding(t *testing.T) {
 	for _, tc := range []struct {
 		encoding Encoding
@@ -66,41 +31,62 @@ func TestTheCountOfEachSizeAndPadding(t *testing.T) {
 		{Base64, "", 0}, {Base64, "TWFu", 3}, {Base64, "TWE=", 2}, {Base64, "TQ==", 1}, {Base64, "TW$=", 2},
 		{Base64, "TQ===", 2}, {Base64, "TQ======", 4}, {Base64, "=", 0}, {Base64, "==", 0}, {Base64, "A", 0},
 		{Base64URL, "TQ==", 1}, {Base64URL, "-_-_", 3}, {Base64, "\u00e9AAA", 3},
+		{Base64, "\U0001F600AAA", 3}, {Base64, "\u20acAAA", 3}, {Base64, "\u00e9\u00e9\u00e9\u00e9", 3},
 		{Base32, "MZXW6===", 3}, {Base32, "MY======", 1}, {Base32, "MY=======", 1}, {Base32, "MY=======A", 6},
 		{Base32, "========", 1}, {Base32, "=========", 1}, {Base32, "AAAAAAAA", 5}, {Base32, "MZXW6YQ=", 4},
 		{Base16, "", 0}, {Base16, "6f", 1}, {Base16, "6f6", 1}, {Base16, "6f=", 1}, {Base16, "=", 0}, {Base16, "6f6f", 2},
+		{Base16, "\u00e96f", 1}, {Base16, "\U0001F600\U0001F600", 1},
+		// Each maximal subpart of an ill-formed sequence is one: E2 82 is one, ED A0 80 three.
+		{Base16, "\xe2\x82\xe2\x82", 1}, {Base16, "\xed\xa0\x80", 1}, {Base16, "\xbf", 0}, {Base16, "4d\xed\xa0\x80", 2},
+		{Base16, "\xff\xff\xff\xff", 2}, {Base16, "\xf0\x9f\x98", 0},
 	} {
-		if got := tc.encoding.spec().count(tc.text); got != tc.want {
+		if got := exact(tc.encoding.spec(), tc.text); got != tc.want {
 			t.Errorf("%d: %q counts %d, want %d", tc.encoding, tc.text, got, tc.want)
 		}
 	}
 }
 
-// characters counts code points of any bytes: a byte from 0x80 to 0xBF continues one. It is held
-// to the plain loop over every length of every offset, since it reads eight bytes at a time.
-func TestCharactersCountsLikeTheLoop(t *testing.T) {
-	plain := func(text string) (n int) {
-		for i := range len(text) {
-			if text[i] < 0x80 || text[i] > 0xbf {
-				n++
-			}
+// A text that the limits admit at both ends of what its bytes can hold is not read, and one that
+// they do not is counted. The verdict is the same as of the exact count, for every limit and every
+// text of the sizes about the limit, however its bytes are made.
+func TestJudgeTextAnswersWhatTheExactCountDoes(t *testing.T) {
+	pieces := []string{"A", "\u00e9", "\u20ac", "\U0001F600", "\x80", "\xe2\x82", "=", "\xed\xa0\x80"}
+	var texts []string
+	for i := range 400 {
+		var text string
+		for j := range i % 37 {
+			text += pieces[(i*7+j*j+j/3)%len(pieces)]
 		}
-		return n
+		texts = append(texts, text+strings.Repeat("=", i%9))
 	}
-	pieces := []string{"A", "\u00e9", "\u20ac", "\U0001F600", "\x80", "\xbf", "\xc0", "\xff", "\xed\xa0\x80", "="}
-	var text string
-	for i := range 300 {
-		text += pieces[(i*7+i/3)%len(pieces)]
-		for from := range min(len(text), 20) {
-			if got, want := characters(text[from:]), plain(text[from:]); got != want {
-				t.Fatalf("%q: %d, want %d", text[from:], got, want)
-			}
-		}
+	all := []limits{
+		defaultLimits, {0, 3, -1}, {2, 3, -1}, {1, 9, 4}, {0, math.MaxInt, 5}, {3, math.MaxInt, 3},
+		{0, 0, 0}, {0, 1, -1}, {4, 12, -1}, {0, math.MaxInt, 0},
 	}
-	for _, c := range []string{"\x80", "\xbf", "\x7f", "\xc0", "\xff", "\x00"} {
-		for n := range 20 {
-			if got, want := characters(strings.Repeat(c, n)), plain(strings.Repeat(c, n)); got != want {
-				t.Errorf("%q x %d: %d, want %d", c, n, got, want)
+	for _, encoding := range Encodings() {
+		s := encoding.spec()
+		for _, l := range all {
+			for _, text := range texts {
+				characters := units.CodePointsInString(text)
+				pad := s.padding(text)
+				want := s.octetsOf(characters, pad)
+				count, counted, constraint := s.judgeText(text, l)
+				if counted != -1 && counted != characters {
+					t.Fatalf("%d, %v, %q: counts %d code points, want %d", encoding, l, text, counted, characters)
+				}
+				// The refusal takes the code points that judgeText counted and counts none again.
+				r1, i1, n1 := s.refusal(text, counted)
+				r2, i2, n2 := s.refusal(text, -1)
+				if r1 != r2 || i1 != i2 || n1 != n2 || r1 == ReasonLength && n1 != characters {
+					t.Fatalf("%d, %q: %s %d %d from the count, %s %d %d without",
+						encoding, text, r1, i1, n1, r2, i2, n2)
+				}
+				if constraint != l.judge(want) {
+					t.Fatalf("%d, %v, %q: %q, want %q", encoding, l, text, constraint, l.judge(want))
+				}
+				if constraint != "" && count != want {
+					t.Fatalf("%d, %v, %q: counts %d, want %d", encoding, l, text, count, want)
+				}
 			}
 		}
 	}
@@ -121,7 +107,7 @@ func TestTheScanPassesTextsOfWholeQuanta(t *testing.T) {
 func TestTheCountOfTheGreatestSize(t *testing.T) {
 	want := map[Encoding]int{Base64: 1610612735, Base64URL: 1610612735, Base32: 1342177279, Base16: 1073741823}
 	for encoding, count := range want {
-		if got := encoding.spec().countOf(math.MaxInt32, ""); got != count {
+		if got := encoding.spec().octetsOf(math.MaxInt32, 0); got != count {
 			t.Errorf("%v: %d, want %d", encoding, got, count)
 		}
 	}

@@ -10,7 +10,7 @@ const (
 	// ReasonLength: the number of characters is not a whole number of the encoding's quanta, 4 for
 	// base64 and base64url, 8 for base32 and 2 for base16. A character is a code point, so a
 	// continuation byte of UTF-8 counts none. It is judged before any character, and names no
-	// index: it is -1.
+	// index: it is -1. The message states the length.
 	ReasonLength Reason = "LENGTH"
 	// ReasonCharacter: the character at the index is outside the alphabet, where one of it
 	// belongs. A space, a line break and a character beyond ASCII are each one, and so is a "="
@@ -33,12 +33,21 @@ type ParseError struct {
 	// Index counts bytes from the start of the text given, and is -1 for a [ReasonLength], which
 	// names no place. The bytes before it are the text's, whatever they are.
 	Index int
+
+	// length is the text's length in code points where the reason is ReasonLength, which only the
+	// message states. Each ill-formed subpart of UTF-8 counts one.
+	length int
 }
 
-// Error says what is wrong and where, and quotes none of the text.
+// Error says what is wrong and where, and quotes none of the text. A [ReasonLength] states the
+// text's length in code points.
 func (e *ParseError) Error() string {
 	switch e.Reason {
 	case ReasonLength:
+		if e.length > 0 {
+			return fmt.Sprintf("octets: the text's length, %d code points, is not a whole number of quanta", e.length)
+		}
+		// An error that a caller built has no count, and a text of 0 code points is never refused.
 		return "octets: the text's length is not a whole number of quanta"
 	case ReasonCharacter:
 		return fmt.Sprintf("octets: no character of the alphabet at index %d", e.Index)

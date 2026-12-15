@@ -4,10 +4,12 @@
 [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648): base64, base64url, base32 and base16, four of
 the five encodings that the RFC defines: base32hex of its section 7 is not read. It reads strictly,
 as the RFC's section 3.3 requires, tells a caller why and where a text is refused, and
-refuses a text of more octets than a limit allows before it reads any of it.
+refuses a text of more octets than a limit allows before it judges any character of it.
 
 The value is the language's own: octets are a `[]byte` and a text is a `string`, and the package
-defines no type for either. It has no dependency.
+defines no type for either. Its one dependency is
+[ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0.0, which counts the code
+points of a text.
 
 It is the Go port of the ltr8-bytes project, one library in several languages, whose hub is
 [ltr8-io/ltr8-bytes](https://github.com/ltr8-io/ltr8-bytes). The documentation of the ltr8 libraries
@@ -65,7 +67,7 @@ every port of the project, and its `Index` counts bytes from the start of the te
 
 | `Reason` | What is wrong | `Index` |
 |---|---|---|
-| `ReasonLength` | the characters are not a whole number of quanta: 4 in base64 and base64url, 8 in base32, 2 in base16 | -1 |
+| `ReasonLength` | the characters are not a whole number of quanta: 4 in base64 and base64url, 8 in base32, 2 in base16; the message states their number | -1 |
 | `ReasonCharacter` | a character outside the alphabet where one belongs: a space, a line break, any character beyond ASCII, a `=` of base32 outside the run that ends it | that character |
 | `ReasonPadding` | padding that cannot end the text: in base64 and base64url, a `=` that begins a quantum, follows its first character, or follows its second with no second `=`; in base32, a run of `=` that no quantum of section 6 ends with | the first `=` |
 | `ReasonTrailing` | a character after the padding, in base64 and base64url | the first after it |
@@ -74,11 +76,11 @@ A minor version may add a reason; a caller that matches every reason keeps a def
 
 Base32 gives no `ReasonTrailing`, and base16 only the first two. A character is a code point, and
 the length counts code points. The length is judged before any character, so `éAAA` is refused for
-its first character and `éAA` for its length. A byte from 0x80 to 0xBF continues a character and
-counts none, and any other byte counts one, so a text that is no UTF-8 has a count too, and is
-refused as any text beyond ASCII is. The three bytes of U+FFFD, or of a surrogate
-that UTF-8 does not encode, count one character and three octets, as a lone surrogate does in the
-hub's suite.
+its first character and `éAA` for its length. Each maximal subpart of
+an ill-formed sequence of UTF-8 (the Unicode Standard, section 3.9) counts one character, as
+ltr8-unicode-units counts it, so a text that is no UTF-8 has a count too, and is refused as any text
+beyond ASCII is: `E2 82` is one character, and `ED A0 80`, the octets of an encoded surrogate, are
+three.
 
 ```go
 _, err := octets.Base64.Parse("Zm9v\n\n\n\n") // The standard library's decoders take these.
@@ -89,7 +91,7 @@ _, err = octets.Base64.Parse("Zm9vYg=")
 fmt.Println(err)
 // Output:
 // CHARACTER 4
-// octets: the text's length is not a whole number of quanta
+// octets: the text's length, 7 code points, is not a whole number of quanta
 ```
 
 A read of a range of a larger text is a slice of it. An index counts from the slice's start, and
@@ -108,9 +110,10 @@ if refusal, ok := errors.AsType[*octets.ParseError](err); ok {
 // CHARACTER 4
 ```
 
-A message is for reading and may change, and the reason and the index are the contract. **Only the
-message of an error is safe to log.** An error here holds no part of the text, and its message
-quotes none.
+A message is for reading and may change, and the reason and the index are the contract. **A refusal
+holds nothing of the text, and is safe to log.** Its message states the reason, an index counted in
+bytes of the text passed, and a count, and no error holds a character of the text, quoted or named,
+or a cause. A caller that shows its text quotes it itself, with ltr8-unicode-units' `Quote`.
 
 ## How many octets a text may hold
 
@@ -152,10 +155,13 @@ fmt.Println(len(raw), err)
 // 16777217 <nil>
 ```
 
-The number is worked out from the size of the text: its bytes, less the `=` that end it, up to two
-in base64 and base64url and six in base32, at 6, 6, 5 and 4 bits a character, whole octets. It
-reads the end of the text and nothing else, so the options are judged first, before any character,
-and a text that they refuse is refused for that, whatever else is wrong with it. For a text of the
+The number is worked out from the size of the text: its code points, less the `=` that end it, up
+to two in base64 and base64url and six in base32, at 6, 6, 5 and 4 bits a character, whole octets.
+A text of n bytes holds n/4 code points at least and n at most, so a text that the options admit at
+both is judged from its length and its last six bytes, and is not read for them. A text that an
+option refuses, or that falls between, is counted once, which reads it, since the refusal states
+the number. The options are judged first, before any character is judged, and a text that they
+refuse is refused for that, whatever else is wrong with it. For a text of the
 encoding it is the number of octets read. For any other it decides alone: `TW$=` counts two, and a
 `Length` of 2 refuses it for its `$`, and a `Length` of 3 for its length.
 
@@ -204,22 +210,25 @@ fmt.Println(parser.Violation([]byte{1, 2}))
 
 ### What it costs
 
-Every read is linear in the text, and the limits are judged first, from its size. At 128 MiB of
+Every read is linear in the text, and the limits are judged first, from its size and, where that
+does not settle them, its code points. At 128 MiB of
 octets, which is 179 MB of base64 and 268 MB of base16, with Go 1.27.5 on one core of an arm64
 laptop, `go test -bench .` measured:
 
 | | base64 | base32 | base16 |
 |---|---|---|---|
 | `Parse` of the greatest text, which makes the octets once | 86 ms, one allocation of 128 MiB | 195 ms | 162 ms |
-| `Valid` of it, which allocates nothing | 38 ms | 91 ms | 85 ms |
-| A refusal at the last character | 63 ms, and 24 bytes | 123 ms, and 24 bytes | 116 ms, and 24 bytes |
-| A refusal for the limit, the call alone | 10 ns, and 24 bytes | the same | the same |
+| `Valid` of it, which allocates nothing | 36 ms | 90 ms | 75 ms |
+| A refusal at the last character | 70 ms, and 32 bytes | 131 ms, and 32 bytes | 128 ms, and 32 bytes |
+| A refusal for the limit, which counts the text once | 34 ms, and 24 bytes | 42 ms, and 24 bytes | 52 ms, and 24 bytes |
 
 A text that is refused at its last character is scanned whole first, so it costs a scan of the text
-and not less: about 2.8 GB of text a second in base64, 1.75 in base32 and 2.3 in base16 for the
-texts of the row, which are 179 MB, 215 MB and 268 MB. It allocates its error alone. A text that the
-limit refuses is not read, and costs about 10 ns whatever its size, with the call alone in the
-clock. The figures move with the machine; the allocations do not, and a test holds them.
+and not less: about 2.6 GB of text a second in base64, 1.6 in base32 and 2.1 in base16 for the
+texts of the row, which are 179 MB, 215 MB and 268 MB. It allocates its error alone. A text that a
+limit refuses is counted in code points, since the refusal states the number, and costs the count:
+a count reads at some 5 GB a second. `Valid` makes no count: a text that it accepts is ASCII, so
+it judges the limits from the size and scans only a text that they admit. The figures move with
+the machine; the allocations do not, and a test holds them.
 
 ## The standard library's own reads
 
@@ -248,11 +257,14 @@ write with: its encoders write what RFC 4648 writes, which a test holds.
 
 ## Requirements
 
-Go 1.26 or later, and nothing else: the package uses the standard library alone.
+Go 1.26 or later, and ltr8-unicode-units 1.0.0, which the module requires. Go reads it from its
+go-import tag, so a program or a build sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` to keep Go
+from asking a proxy or the checksum database for any ltr8 module.
 
 ## Building
 
 ```sh
+export GOPRIVATE='github.com/ltr8-io/*,ltr8.io/*'    # for every go command below
 ./scripts/fetch-references.sh    # the conformance suite the tests read, from the hub
 test -z "$(gofmt -l .)"
 go mod tidy -diff

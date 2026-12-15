@@ -4,11 +4,11 @@ A Go package, `octets`, that reads and writes base64, base64url, base32 and base
 defines them, strictly, and holds a read to a number of octets.
 
 `encoding.go` holds the `Encoding` and the write, `parse.go` the strict scan, the count and the
-decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. It has no
-dependency: the value is the language's own, a `[]byte` for the octets and a `string` for the text,
-and the package never hands a read to the standard library's decoders, which skip a line break and
-take more than RFC 4648's text. It writes with the standard library's encoders, which write what the
-RFC writes.
+decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. Its one dependency
+is ltr8-unicode-units 1.0.0, for the count of code points: the value is the language's own, a
+`[]byte` for the octets and a `string` for the text, and the package never hands a read to the
+standard library's decoders, which skip a line break and take more than RFC 4648's text. It writes
+with the standard library's encoders, which write what the RFC writes.
 
 `README.md` is the account a consumer reads.
 
@@ -98,7 +98,8 @@ standards' `docs/port-setup.md`, Go, Release.
 
 ## Conventions
 
-- Go 1.26.0 and no dependency, for the tests too. No `unsafe` but in `guard_test.go`.
+- Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.0, for the tests too. No `unsafe` but in
+  `guard_test.go`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
   the one place a comment says what.
@@ -131,18 +132,20 @@ Each is easy to break silently; the test that holds it is named.
   else. A line break, a space, a character beyond ASCII and base32 in lower case are refused,
   where the standard library's decoders and `encoding/json` take some of them, so they are never
   called to read (`TestTheStandardLibraryReadsWhatThisRefuses`).
-- **The length counts code points and an index counts bytes.** A byte from 0x80 to 0xBF continues a
-  character and any other begins one, in a text that is no UTF-8 too, and the length is judged
-  before any character (`TestLengthCountsCodePointsAndAnIndexCountsBytes`,
-  `TestBytesThatAreNoUTF8`, `TestCharactersCountsLikeTheLoop`). A byte that follows whole quanta of
+- **The length counts code points and an index counts bytes.** Each maximal subpart of an
+  ill-formed sequence is one character, in a text that is no UTF-8, and the length is judged before
+  any character (`TestLengthCountsCodePointsAndAnIndexCountsBytes`, `TestBytesThatAreNoUTF8`,
+  `TestTheSecondReadingCountsCodePointsAsTheLibraryDoes`). A limit counts code points and not bytes,
+  at the limit and either side, for a character of each width and each subpart
+  (`TestALimitCountsCodePointsAndNotBytes`). A byte that follows whole quanta of
   base64 is a character of the next quantum and not the end of the text
   (`TestAByteAfterWholeQuantaIsNotTheEnd`).
 - **The default is 16 MiB of octets and the upper bound 128 MiB**, for each encoding, and one octet
   more is refused (`TestTheDefaultAndTheUpperBound`). A `Length` needs no `MaxLength`
   (`TestALengthNeedsNoMaxLength`).
-- **The options are judged first, from the size of the text alone**: its length and its last six
-  bytes, never a byte before them (`TestTheCountIsOfTheLengthAndTheLastSixBytes`,
-  `TestTheCountReadsTheEndOfTheTextAlone`, `TestTheCountOfEachSizeAndPadding`). A text that they
+- **The options are judged first, from the code points the text holds**, and a text that they admit
+  whatever it holds is not read for them (`TestJudgeTextAnswersWhatTheExactCountDoes`,
+  `TestTheCountOfEachSizeAndPadding`). A text that they
   refuse is refused for that, whatever else is wrong with it (`TestHub`).
 - **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
   (`TestWhichOptionRefuses`).
@@ -150,12 +153,22 @@ Each is easy to break silently; the test that holds it is named.
   alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
   (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
   (`TestNothingOfTheCallerIsKept`).
-- **A text that the options refuse is not read, beyond its length and its last six bytes**,
-  whatever the encoding and the entry point. The test maps memory that faults, leaves the last 7
-  bytes of the text readable, and asks for the refusal, so a scan before the judgement or any read
-  of the text in the count is a failed test and no crash (`TestNoTextThatTheOptionsRefuseIsRead`,
-  `TestTheGuardedTextFaultsWhereItIsRead`). It is built for darwin and linux, and holds `unsafe`,
-  which no other file may.
+- **A text that the options admit is not read for them, beyond its length and its last six bytes**,
+  whatever the encoding: a text of n bytes holds n/4 code points at least and n at most. A text that
+  one refuses is counted once, for the number the refusal states, and so is one near a limit. The
+  test maps memory that faults, leaves the last 7 bytes of the text readable, and judges texts that
+  the limits admit, so a scan before the judgement or any read of the text there is a failed test
+  and no crash, and one a limit's one octet from refusing must fault
+  (`TestNoTextThatTheLimitsAdmitIsReadForThem`, `TestTheGuardedTextFaultsWhereItIsRead`). `Valid`
+  judges the limits from the size alone, since a text it accepts is ASCII, and reads nothing of a
+  text that a limit refuses or whose size is no whole number of quanta
+  (`TestNoTextThatTheOptionsRefuseIsReadByValid`). It is
+  built for darwin and linux, and holds `unsafe`, which no other file may.
+- **A refusal holds nothing of the text**: no run of three bytes of the text is in its message, in
+  any way it is formatted, in any encoding, of any reason or option, and it has no cause
+  (`TestARefusalHoldsNothingOfTheText`). A `ReasonLength` message states the text's length in code
+  points, from an unexported field that only `Error` reads, and no exported field holds it
+  (`TestALengthRefusalStatesItsLengthInCodePoints`).
 - **The count of the greatest 32-bit size is the same on every machine**
   (`TestTheCountOfTheGreatestSize`).
 - **A refusal allocates its error alone, over a text of any length**: the text is scanned whole
@@ -187,8 +200,8 @@ Each is easy to break silently; the test that holds it is named.
 - **The public surface is what `docs/surface.md` lists, and each name is documented**
   (`TestThePublicSurface`), by kind as well: the types are their own, an error is a pointer's, and
   the fields are exact, none embedded (`TestTheKindOfEachName`). The names of a reason and of a
-  constraint are the suite's (`TestTheNamesAreTheSuites`). **There is no dependency**
-  (`TestNoDependency`).
+  constraint are the suite's (`TestTheNamesAreTheSuites`). **The one dependency is
+  `ltr8.io/unicode-units` 1.0.0** and no other (`TestNoDependency`).
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
