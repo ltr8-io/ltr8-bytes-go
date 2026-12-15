@@ -5,6 +5,18 @@ the same in every port.
 
 ## Unreleased
 
+- Changed: the options and the default maximum count the octets that a text's code points stand
+  for, and not its bytes, so the figures, 16 MiB and 128 MiB at most, hold in every language. Each
+  maximal subpart of an ill-formed sequence of UTF-8 is one code point, as ltr8-unicode-units counts
+  it (Unicode section 3.9). No accepted text changes, since an accepted text is ASCII. A text that a
+  limit refuses is now counted, which reads it, since a `*ConstraintError` states the number; a text
+  that the options admit is still not read for them. The module requires `ltr8.io/unicode-units`
+  1.0.0 and nothing else. The suite is pinned at ltr8-io/ltr8-bytes `481fae9`
+  (`Refs ltr8-io/ltr8-bytes#32`).
+- Confirmed: a refusal holds nothing of the text. No message or field of a `*ParseError` or a
+  `*ConstraintError` holds a character of it, and neither has a cause; a test holds it for every
+  reason and option (`Refs ltr8-io/ltr8-bytes#34`).
+
 - Added: the first implementation of RFC 4648's base encodings for Go
   (`Refs ltr8-io/ltr8-bytes#23`). The package `octets` reads and writes base64, base64url, base32
   and base16 as `[]byte` and `string`. It reads strictly, as section 3.3 requires, and refuses a

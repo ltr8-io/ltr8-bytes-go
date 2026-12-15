@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	octets "ltr8.io/bytes"
+	units "ltr8.io/unicode-units"
 )
 
 // This file holds the library to a second reading of RFC 4648 as the hub's README words it, which
@@ -50,14 +51,8 @@ var spellings = map[octets.Encoding]spelled{
 // readSecond reads text as the hub's README says, without the options.
 func readSecond(encoding octets.Encoding, text string) second {
 	spelling := spellings[encoding]
-	// The length is judged first, in code points: a byte that continues a character counts none.
-	characters := 0
-	for _, b := range []byte(text) {
-		if b&0xc0 != 0x80 {
-			characters++
-		}
-	}
-	if characters%spelling.quantum != 0 {
+	// The length is judged first, in code points, each maximal subpart of ill-formed octets one.
+	if codePoints(text)%spelling.quantum != 0 {
 		return second{reason: "LENGTH", index: -1}
 	}
 	if spelling.form.MatchString(text) {
@@ -65,6 +60,43 @@ func readSecond(encoding octets.Encoding, text string) second {
 	}
 	reason, index := fault(encoding, text, spelling)
 	return second{reason: reason, index: index}
+}
+
+// codePoints counts the code points of text by Unicode's Table 3-7: a sequence is a lead byte and
+// the continuation bytes that its second byte's range and the rest of the table admit, and what
+// stops short, or begins with a byte that is no lead, is a maximal subpart and one code point.
+func codePoints(text string) int {
+	type span struct{ low, high byte }
+	n := 0
+	for i := 0; i < len(text); n++ {
+		lead := text[i]
+		i++
+		var rest []span
+		cont := span{0x80, 0xbf}
+		switch {
+		case lead >= 0xc2 && lead <= 0xdf:
+			rest = []span{cont}
+		case lead == 0xe0:
+			rest = []span{{0xa0, 0xbf}, cont}
+		case lead == 0xed:
+			rest = []span{{0x80, 0x9f}, cont}
+		case lead >= 0xe1 && lead <= 0xef:
+			rest = []span{cont, cont}
+		case lead == 0xf0:
+			rest = []span{{0x90, 0xbf}, cont, cont}
+		case lead >= 0xf1 && lead <= 0xf3:
+			rest = []span{cont, cont, cont}
+		case lead == 0xf4:
+			rest = []span{{0x80, 0x8f}, cont, cont}
+		}
+		for _, r := range rest {
+			if i >= len(text) || text[i] < r.low || text[i] > r.high {
+				break
+			}
+			i++
+		}
+	}
+	return n
 }
 
 // bitsToOctets reads each character's value as a string of binary digits, joins them and takes
@@ -385,8 +417,8 @@ func secondOptionsMake(o octets.ParserOptions) bool {
 }
 
 // secondCount is the number of octets of a text, by the README: of the octets of the form where
-// it is, and else of its size, which is the octets of its UTF-8 less the "=" that end it, in
-// characters of 6, 6, 5 or 4 bits.
+// it is, and else of its size, which is its code points less the "=" that end it, in characters of
+// 6, 6, 5 or 4 bits.
 func secondCount(encoding octets.Encoding, text string) int {
 	if read := readSecond(encoding, text); read.ok {
 		return len(read.octets)
@@ -397,7 +429,7 @@ func secondCount(encoding octets.Encoding, text string) int {
 	for pad < maxPad && strings.HasSuffix(text, strings.Repeat("=", pad+1)) {
 		pad++
 	}
-	return (len(text) - pad) * spelling.width / 8
+	return (codePoints(text) - pad) * spelling.width / 8
 }
 
 func secondJudge(o octets.ParserOptions, count int) string {
@@ -445,5 +477,38 @@ func TestTheSecondReadingKnowsTheCases(t *testing.T) {
 	}
 	if err := compare(octets.Base64, "TW=u"); err != nil {
 		t.Error(err)
+	}
+}
+
+// The second reading's count of code points is the library's, over every pair and triple of bytes
+// that begin, continue or break a sequence of UTF-8, and a run of random ones.
+func TestTheSecondReadingCountsCodePointsAsTheLibraryDoes(t *testing.T) {
+	bytesOf := []byte{0x00, 0x41, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1,
+		0xec, 0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xff}
+	var text []byte
+	var visit func(depth int)
+	visit = func(depth int) {
+		if got, want := units.CodePointsInString(string(text)), codePoints(string(text)); got != want {
+			t.Fatalf("%x: %d, want %d", text, got, want)
+		}
+		if depth == 4 {
+			return
+		}
+		for _, b := range bytesOf {
+			text = append(text, b)
+			visit(depth + 1)
+			text = text[:len(text)-1]
+		}
+	}
+	visit(0)
+	r := rand.New(rand.NewPCG(7, 8))
+	for range 20000 {
+		raw := make([]byte, r.IntN(40))
+		for i := range raw {
+			raw[i] = bytesOf[r.IntN(len(bytesOf))]
+		}
+		if got, want := units.CodePointsInString(string(raw)), codePoints(string(raw)); got != want {
+			t.Fatalf("%x: %d, want %d", raw, got, want)
+		}
 	}
 }

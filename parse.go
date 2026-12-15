@@ -1,6 +1,6 @@
 package octets
 
-import "math/bits"
+import units "ltr8.io/unicode-units"
 
 // A spec is what the reads need of one encoding.
 type spec struct {
@@ -34,41 +34,37 @@ func makeSpec(quantum int, width uint, maxPad int, alphabet string) spec {
 	return s
 }
 
-// count answers the octets that text holds if it is of the encoding, from its size alone: its
-// bytes less the "=" that end it, at the bits of a character, whole octets. It reads at most the
-// bytes of the padding. A text of another kind has a number too, which is the one that the options
-// judge it by.
-func (s *spec) count(text string) int {
-	return s.countOf(len(text), text[max(0, len(text)-s.maxPad):])
-}
-
-// countOf is count of a text that is given as its length and its last bytes, at most as many as
-// the padding may be. It is all that a judgement by the options is allowed to see of a text.
-func (s *spec) countOf(length int, end string) int {
+// padding answers how many "=" end text, up to the most that the encoding's padding may be. It
+// reads those bytes alone: "=" is ASCII, so each is a code point of its own.
+func (s *spec) padding(text string) int {
 	pad := 0
-	for pad < s.maxPad && pad < len(end) && end[len(end)-1-pad] == '=' {
+	for pad < s.maxPad && pad < len(text) && text[len(text)-1-pad] == '=' {
 		pad++
 	}
-	return int(uint64(length-pad) * uint64(s.bits) / 8)
+	return pad
 }
 
-// characters counts the code points of text, where a byte from 0x80 to 0xBF continues a character
-// and any other begins one. It is the same for a text that is no UTF-8.
-func characters(text string) int {
-	continuations := 0
-	i := 0
-	for ; i+8 <= len(text); i += 8 {
-		x := uint64(text[i]) | uint64(text[i+1])<<8 | uint64(text[i+2])<<16 | uint64(text[i+3])<<24 |
-			uint64(text[i+4])<<32 | uint64(text[i+5])<<40 | uint64(text[i+6])<<48 | uint64(text[i+7])<<56
-		// The bit 7 of a byte is set and its bit 6 is not.
-		continuations += bits.OnesCount64(x & ^(x << 1) & 0x8080808080808080)
+// octetsOf answers the octets that characters code points stand for, pad of them "=" that end the
+// text: the rest at the bits of a character, whole octets. A text that is of no encoding has a
+// number too, which is the one that the options judge it by.
+func (s *spec) octetsOf(characters, pad int) int {
+	return int(uint64(characters-pad) * uint64(s.bits) / 8)
+}
+
+// judgeText judges text by the limits, from the number of octets that its code points stand for,
+// and answers that number with the constraint it breaks, or "". A text of n bytes holds n/4 code
+// points at least and n at most, so where the limits judge both ends alike the text is not read:
+// that is every text that they admit, but one near a limit. A text that a limit refuses is counted
+// once, since the refusal states the number, and one that falls between is counted to settle it.
+func (s *spec) judgeText(text string, l limits) (int, Constraint) {
+	pad := s.padding(text)
+	most := s.octetsOf(len(text), pad)
+	least := s.octetsOf(pad+(len(text)-pad+3)/4, pad)
+	if first, last := l.judge(least), l.judge(most); first == "" && last == "" {
+		return most, ""
 	}
-	for ; i < len(text); i++ {
-		if text[i]&0xc0 == 0x80 {
-			continuations++
-		}
-	}
-	return len(text) - continuations
+	count := s.octetsOf(units.CodePointsInString(text), pad)
+	return count, l.judge(count)
 }
 
 // scanText finds the first fault of a text, by the encoding's own scan. It is a switch and not a
@@ -101,12 +97,12 @@ func (s *spec) decodeText(dst []byte, text string) {
 func (s *spec) refusal(text string) (Reason, int) {
 	if len(text)%s.quantum == 0 {
 		reason, index := s.scanText(text)
-		if reason == "" || characters(text)%s.quantum == 0 {
+		if reason == "" || units.CodePointsInString(text)%s.quantum == 0 {
 			return reason, index
 		}
 		return ReasonLength, -1
 	}
-	if characters(text)%s.quantum != 0 {
+	if units.CodePointsInString(text)%s.quantum != 0 {
 		return ReasonLength, -1
 	}
 	return s.scanText(text)
@@ -184,7 +180,7 @@ func (s *spec) scan16(text string) (Reason, int) {
 
 // valid reports whether text is read under the limits.
 func (s *spec) valid(text string, l limits) bool {
-	if l.judge(s.count(text)) != "" {
+	if _, constraint := s.judgeText(text, l); constraint != "" {
 		return false
 	}
 	reason, _ := s.refusal(text)
@@ -194,8 +190,8 @@ func (s *spec) valid(text string, l limits) bool {
 // read reads text under the limits. The limits are judged first, from the text's size, and the text
 // is scanned whole before the octets are made, so a refusal allocates its error alone.
 func (s *spec) read(text string, l limits) ([]byte, error) {
-	count := s.count(text)
-	if constraint := l.judge(count); constraint != "" {
+	count, constraint := s.judgeText(text, l)
+	if constraint != "" {
 		return nil, &ConstraintError{constraint, count}
 	}
 	if reason, index := s.refusal(text); reason != "" {
