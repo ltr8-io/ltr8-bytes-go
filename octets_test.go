@@ -416,14 +416,14 @@ func TestMessages(t *testing.T) {
 	character := "octets: no character of the alphabet at index %d"
 	padding := "octets: padding that cannot end the text, at index %d"
 	trailing := "octets: a character after the padding, at index %d"
-	length := "octets: the text's length is not a whole number of quanta"
+	length := "octets: the text's length, %d code points, is not a whole number of quanta"
 	at := func(format string, i int) string { return strings.Replace(format, "%d", strconv.Itoa(i), 1) }
 	for _, tc := range []struct {
 		encoding   octets.Encoding
 		text, want string
 	}{
-		{octets.Base64, "A", length},
-		{octets.Base64, "\u00e9AA", length},
+		{octets.Base64, "A", at(length, 1)},
+		{octets.Base64, "\u00e9AA", at(length, 3)},
 		{octets.Base64, "$AAA", at(character, 0)},
 		{octets.Base64, "AA\u00e9A", at(character, 2)},
 		{octets.Base64, "AAA\U0001F600", at(character, 3)},
@@ -436,15 +436,15 @@ func TestMessages(t *testing.T) {
 		{octets.Base64, "AA==AAAA", at(trailing, 4)},
 		{octets.Base64, "AAAAAA==\u00e9AAA", at(trailing, 8)},
 		{octets.Base64, "AAA=\U0001F600AAA", at(trailing, 4)},
-		{octets.Base32, "AAAAAAA", length},
+		{octets.Base32, "AAAAAAA", at(length, 7)},
 		{octets.Base32, "AAAAAAA\u00e9", at(character, 7)},
 		{octets.Base32, "AAAAAAA=AAAAAAAA", at(character, 7)},
 		{octets.Base32, "\U0001F600AAAAAAA", at(character, 0)},
 		{octets.Base32, "AAAAAAAAA=======", at(padding, 9)},
 		{octets.Base32, "AAAAAAAA========", at(padding, 8)},
 		{octets.Base32, "A=======", at(padding, 1)},
-		{octets.Base16, "0", length},
-		{octets.Base16, "\u00e9", length},
+		{octets.Base16, "0", at(length, 1)},
+		{octets.Base16, "\u00e9", at(length, 1)},
 		{octets.Base16, "0g", at(character, 1)},
 		{octets.Base16, "00\u00e9\u00e9", at(character, 2)},
 	} {
@@ -464,8 +464,8 @@ func TestMessages(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: -1}, length},
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: 7}, length},
+		{&octets.ParseError{Reason: octets.ReasonLength, Index: -1}, "octets: the text's length is not a whole number of quanta"},
+		{&octets.ParseError{Reason: octets.ReasonLength, Index: 7}, "octets: the text's length is not a whole number of quanta"},
 		{&octets.ParseError{Reason: octets.ReasonCharacter, Index: 3}, at(character, 3)},
 		{&octets.ParseError{Reason: octets.ReasonPadding, Index: 12}, at(padding, 12)},
 		{&octets.ParseError{Reason: octets.ReasonTrailing, Index: 0}, at(trailing, 0)},
@@ -524,8 +524,16 @@ func TestErrorsHoldNoText(t *testing.T) {
 				t.Errorf("%v.%s is a %v, which may hold the text", typ, typ.Field(i).Name, kind)
 			}
 		}
-		if typ.NumField() != 2 {
-			t.Errorf("%v has %d fields", typ, typ.NumField())
+		// The two exported fields, and in a ParseError an unexported int for the length that its
+		// message states.
+		exported := 0
+		for i := range typ.NumField() {
+			if typ.Field(i).IsExported() {
+				exported++
+			}
+		}
+		if exported != 2 || typ.NumField() > 3 || typ.NumField() == 3 && typ != reflect.TypeFor[octets.ParseError]() {
+			t.Errorf("%v has %d fields, %d exported", typ, typ.NumField(), exported)
 		}
 	}
 }

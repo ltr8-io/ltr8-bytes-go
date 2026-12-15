@@ -67,7 +67,7 @@ every port of the project, and its `Index` counts bytes from the start of the te
 
 | `Reason` | What is wrong | `Index` |
 |---|---|---|
-| `ReasonLength` | the characters are not a whole number of quanta: 4 in base64 and base64url, 8 in base32, 2 in base16 | -1 |
+| `ReasonLength` | the characters are not a whole number of quanta: 4 in base64 and base64url, 8 in base32, 2 in base16; the message states their number | -1 |
 | `ReasonCharacter` | a character outside the alphabet where one belongs: a space, a line break, any character beyond ASCII, a `=` of base32 outside the run that ends it | that character |
 | `ReasonPadding` | padding that cannot end the text: in base64 and base64url, a `=` that begins a quantum, follows its first character, or follows its second with no second `=`; in base32, a run of `=` that no quantum of section 6 ends with | the first `=` |
 | `ReasonTrailing` | a character after the padding, in base64 and base64url | the first after it |
@@ -91,7 +91,7 @@ _, err = octets.Base64.Parse("Zm9vYg=")
 fmt.Println(err)
 // Output:
 // CHARACTER 4
-// octets: the text's length is not a whole number of quanta
+// octets: the text's length, 7 code points, is not a whole number of quanta
 ```
 
 A read of a range of a larger text is a slice of it. An index counts from the slice's start, and
@@ -218,16 +218,17 @@ laptop, `go test -bench .` measured:
 | | base64 | base32 | base16 |
 |---|---|---|---|
 | `Parse` of the greatest text, which makes the octets once | 86 ms, one allocation of 128 MiB | 195 ms | 162 ms |
-| `Valid` of it, which allocates nothing | 38 ms | 91 ms | 85 ms |
-| A refusal at the last character | 63 ms, and 24 bytes | 123 ms, and 24 bytes | 116 ms, and 24 bytes |
-| A refusal for the limit, which counts the text once | 87 ms, and 24 bytes | the same | the same |
+| `Valid` of it, which allocates nothing | 36 ms | 90 ms | 75 ms |
+| A refusal at the last character | 70 ms, and 32 bytes | 131 ms, and 32 bytes | 128 ms, and 32 bytes |
+| A refusal for the limit, which counts the text once | 34 ms, and 24 bytes | 42 ms, and 24 bytes | 52 ms, and 24 bytes |
 
 A text that is refused at its last character is scanned whole first, so it costs a scan of the text
-and not less: about 2.8 GB of text a second in base64, 1.75 in base32 and 2.3 in base16 for the
+and not less: about 2.6 GB of text a second in base64, 1.6 in base32 and 2.1 in base16 for the
 texts of the row, which are 179 MB, 215 MB and 268 MB. It allocates its error alone. A text that a
 limit refuses is counted in code points, since the refusal states the number, and costs the count:
-the row's text is of 179 MB, which a count reads at some 2 GB a second. The figures move with the
-machine; the allocations do not, and a test holds them.
+a count reads at some 5 GB a second. `Valid` makes no count: a text that it accepts is ASCII, so
+it judges the limits from the size and scans only a text that they admit. The figures move with
+the machine; the allocations do not, and a test holds them.
 
 ## The standard library's own reads
 
@@ -256,13 +257,14 @@ write with: its encoders write what RFC 4648 writes, which a test holds.
 
 ## Requirements
 
-Go 1.26 or later, and ltr8-unicode-units 1.0.0, which the module requires. Until `ltr8.io` is
-served to the Go tool, set `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*`, so that Go reads the
-module from its repository and asks no proxy.
+Go 1.26 or later, and ltr8-unicode-units 1.0.0, which the module requires. Go reads it from its
+go-import tag, so a program or a build sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` to keep Go
+from asking a proxy or the checksum database for any ltr8 module.
 
 ## Building
 
 ```sh
+export GOPRIVATE='github.com/ltr8-io/*,ltr8.io/*'    # for every go command below
 ./scripts/fetch-references.sh    # the conformance suite the tests read, from the hub
 test -z "$(gofmt -l .)"
 go mod tidy -diff

@@ -13,6 +13,9 @@ the same in every port.
   that the options admit is still not read for them. The module requires `ltr8.io/unicode-units`
   1.0.0 and nothing else. The suite is pinned at ltr8-io/ltr8-bytes `481fae9`
   (`Refs ltr8-io/ltr8-bytes#32`).
+- Added: the message of a `*ParseError` for `ReasonLength` states the text's length in code points,
+  which an unexported field holds and only `Error` reads. No exported field is added
+  (`Refs ltr8-io/ltr8-bytes#34`).
 - Confirmed: a refusal holds nothing of the text. No message or field of a `*ParseError` or a
   `*ConstraintError` holds a character of it, and neither has a cause; a test holds it for every
   reason and option (`Refs ltr8-io/ltr8-bytes#34`).

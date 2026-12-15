@@ -159,11 +159,16 @@ Each is easy to break silently; the test that holds it is named.
   test maps memory that faults, leaves the last 7 bytes of the text readable, and judges texts that
   the limits admit, so a scan before the judgement or any read of the text there is a failed test
   and no crash, and one a limit's one octet from refusing must fault
-  (`TestNoTextThatTheLimitsAdmitIsReadForThem`, `TestTheGuardedTextFaultsWhereItIsRead`). It is
+  (`TestNoTextThatTheLimitsAdmitIsReadForThem`, `TestTheGuardedTextFaultsWhereItIsRead`). `Valid`
+  judges the limits from the size alone, since a text it accepts is ASCII, and reads nothing of a
+  text that a limit refuses or whose size is no whole number of quanta
+  (`TestNoTextThatTheOptionsRefuseIsReadByValid`). It is
   built for darwin and linux, and holds `unsafe`, which no other file may.
 - **A refusal holds nothing of the text**: no run of three bytes of the text is in its message, in
   any way it is formatted, in any encoding, of any reason or option, and it has no cause
-  (`TestARefusalHoldsNothingOfTheText`).
+  (`TestARefusalHoldsNothingOfTheText`). A `ReasonLength` message states the text's length in code
+  points, from an unexported field that only `Error` reads, and no exported field holds it
+  (`TestALengthRefusalStatesItsLengthInCodePoints`).
 - **The count of the greatest 32-bit size is the same on every machine**
   (`TestTheCountOfTheGreatestSize`).
 - **A refusal allocates its error alone, over a text of any length**: the text is scanned whole

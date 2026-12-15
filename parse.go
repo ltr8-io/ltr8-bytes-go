@@ -52,19 +52,21 @@ func (s *spec) octetsOf(characters, pad int) int {
 }
 
 // judgeText judges text by the limits, from the number of octets that its code points stand for,
-// and answers that number with the constraint it breaks, or "". A text of n bytes holds n/4 code
-// points at least and n at most, so where the limits judge both ends alike the text is not read:
-// that is every text that they admit, but one near a limit. A text that a limit refuses is counted
-// once, since the refusal states the number, and one that falls between is counted to settle it.
-func (s *spec) judgeText(text string, l limits) (int, Constraint) {
+// and answers that number and the code points it was made from, with the constraint it breaks, or
+// "". A text of n bytes holds n/4 code points at least and n at most, so where the limits judge
+// both ends alike the text is not read: that is every text that they admit, but one near a limit.
+// Its code points are then not counted, and are -1. A text that a limit refuses is counted once,
+// since the refusal states the number, and one that falls between is counted to settle it.
+func (s *spec) judgeText(text string, l limits) (count, characters int, constraint Constraint) {
 	pad := s.padding(text)
 	most := s.octetsOf(len(text), pad)
 	least := s.octetsOf(pad+(len(text)-pad+3)/4, pad)
 	if first, last := l.judge(least), l.judge(most); first == "" && last == "" {
-		return most, ""
+		return most, -1, ""
 	}
-	count := s.octetsOf(units.CodePointsInString(text), pad)
-	return count, l.judge(count)
+	characters = units.CodePointsInString(text)
+	count = s.octetsOf(characters, pad)
+	return count, characters, l.judge(count)
 }
 
 // scanText finds the first fault of a text, by the encoding's own scan. It is a switch and not a
@@ -91,21 +93,31 @@ func (s *spec) decodeText(dst []byte, text string) {
 	}
 }
 
-// refusal answers the reason and the index of the text's refusal, or "" for a text of the encoding.
-// The length is judged before any character, in code points. A text of whole bytes may be short
-// of characters, so a fault that the scan finds is held to the length too.
-func (s *spec) refusal(text string) (Reason, int) {
+// refusal answers the reason and the index of the text's refusal, or "" for a text of the encoding,
+// and for a [ReasonLength] the code points that the text holds, which the message states. The
+// length is judged before any character, in code points. A text of whole bytes may be short of
+// characters, so a fault that the scan finds is held to the length too. The code points are those
+// that judgeText counted, or -1 where it did not: they are counted here, once, where they are
+// needed.
+func (s *spec) refusal(text string, characters int) (Reason, int, int) {
+	counted := func() int {
+		if characters < 0 {
+			characters = units.CodePointsInString(text)
+		}
+		return characters
+	}
 	if len(text)%s.quantum == 0 {
 		reason, index := s.scanText(text)
-		if reason == "" || units.CodePointsInString(text)%s.quantum == 0 {
-			return reason, index
+		if reason == "" || counted()%s.quantum == 0 {
+			return reason, index, 0
 		}
-		return ReasonLength, -1
+		return ReasonLength, -1, characters
 	}
-	if units.CodePointsInString(text)%s.quantum != 0 {
-		return ReasonLength, -1
+	if counted()%s.quantum != 0 {
+		return ReasonLength, -1, characters
 	}
-	return s.scanText(text)
+	reason, index := s.scanText(text)
+	return reason, index, 0
 }
 
 // scan64 finds the first fault of a text of base64 or base64url, judged from the left, of a length
@@ -178,24 +190,27 @@ func (s *spec) scan16(text string) (Reason, int) {
 	return "", 0
 }
 
-// valid reports whether text is read under the limits.
+// valid reports whether text is read under the limits. A text that the scan accepts is ASCII, and
+// its code points are its bytes, so the limits are judged from its size alone and the scan is made
+// only for a text that they admit: a text that a limit refuses, or whose size is no whole number of
+// quanta, is refused unread.
 func (s *spec) valid(text string, l limits) bool {
-	if _, constraint := s.judgeText(text, l); constraint != "" {
+	if len(text)%s.quantum != 0 || l.judge(s.octetsOf(len(text), s.padding(text))) != "" {
 		return false
 	}
-	reason, _ := s.refusal(text)
+	reason, _ := s.scanText(text)
 	return reason == ""
 }
 
 // read reads text under the limits. The limits are judged first, from the text's size, and the text
 // is scanned whole before the octets are made, so a refusal allocates its error alone.
 func (s *spec) read(text string, l limits) ([]byte, error) {
-	count, constraint := s.judgeText(text, l)
+	count, characters, constraint := s.judgeText(text, l)
 	if constraint != "" {
 		return nil, &ConstraintError{constraint, count}
 	}
-	if reason, index := s.refusal(text); reason != "" {
-		return nil, &ParseError{reason, index}
+	if reason, index, length := s.refusal(text, characters); reason != "" {
+		return nil, &ParseError{Reason: reason, Index: index, length: length}
 	}
 	octets := make([]byte, count)
 	s.decodeText(octets, text)

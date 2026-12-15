@@ -12,7 +12,7 @@ import (
 // maximum of 0 refuses every text with a number above 0, and states it. A text that holds no octet
 // is not refused, and answers 0.
 func exact(s *spec, text string) int {
-	count, constraint := s.judgeText(text, limits{0, 0, -1})
+	count, _, constraint := s.judgeText(text, limits{0, 0, -1})
 	if constraint == "" {
 		return 0
 	}
@@ -70,7 +70,17 @@ func TestJudgeTextAnswersWhatTheExactCountDoes(t *testing.T) {
 				characters := units.CodePointsInString(text)
 				pad := s.padding(text)
 				want := s.octetsOf(characters, pad)
-				count, constraint := s.judgeText(text, l)
+				count, counted, constraint := s.judgeText(text, l)
+				if counted != -1 && counted != characters {
+					t.Fatalf("%d, %v, %q: counts %d code points, want %d", encoding, l, text, counted, characters)
+				}
+				// The refusal takes the code points that judgeText counted and counts none again.
+				r1, i1, n1 := s.refusal(text, counted)
+				r2, i2, n2 := s.refusal(text, -1)
+				if r1 != r2 || i1 != i2 || n1 != n2 || r1 == ReasonLength && n1 != characters {
+					t.Fatalf("%d, %q: %s %d %d from the count, %s %d %d without",
+						encoding, text, r1, i1, n1, r2, i2, n2)
+				}
 				if constraint != l.judge(want) {
 					t.Fatalf("%d, %v, %q: %q, want %q", encoding, l, text, constraint, l.judge(want))
 				}

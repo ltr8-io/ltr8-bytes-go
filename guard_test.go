@@ -62,7 +62,7 @@ func TestNoTextThatTheLimitsAdmitIsReadForThem(t *testing.T) {
 			"both":               {least, most, -1},
 		} {
 			var constraint Constraint
-			if readsOf(func() { _, constraint = s.judgeText(text, l) }) {
+			if readsOf(func() { _, _, constraint = s.judgeText(text, l) }) {
 				t.Errorf("%v, %s: the text was read", encoding, name)
 			}
 			if constraint != "" {
@@ -99,5 +99,40 @@ func TestTheGuardedTextFaultsWhereItIsRead(t *testing.T) {
 	}
 	if !read(0) {
 		t.Error("the first byte was readable")
+	}
+}
+
+// A text that the options refuse by its size is refused by Valid unread, as is one whose size is no
+// whole number of quanta: a text that the scan accepts is ASCII, so Valid has no code point to
+// count. A text within the options is scanned, which the guard faults on.
+func TestNoTextThatTheOptionsRefuseIsReadByValid(t *testing.T) {
+	debug.SetPanicOnFault(true)
+	t.Cleanup(func() { debug.SetPanicOnFault(false) })
+	for _, encoding := range Encodings() {
+		s := encoding.spec()
+		within := (defaultMaxLength * 8 / int(s.bits) / s.quantum) * s.quantum
+		for name, tc := range map[string]struct {
+			n     int
+			l     limits
+			valid bool
+			reads bool
+		}{
+			"above the default maximum":       {within + s.quantum, defaultLimits, false, false},
+			"above a maximum of 1":            {within, limits{0, 1, -1}, false, false},
+			"below a minimum above its size":  {s.quantum, limits{s.octetsOf(s.quantum, 0) + 1, defaultMaxLength, -1}, false, false},
+			"of an exact number it is not":    {within, limits{0, defaultMaxLength, 1}, false, false},
+			"of no whole quantum":             {within + 1, defaultLimits, false, false},
+			"of no whole quantum, by a lot":   {within - 1, defaultLimits, false, false},
+			"within the default, which scans": {within, defaultLimits, true, true},
+		} {
+			text := guardedText(t, tc.n)
+			var valid bool
+			if got := readsOf(func() { valid = s.valid(text, tc.l) }); got != tc.reads {
+				t.Errorf("%v, %s: read is %v, want %v", encoding, name, got, tc.reads)
+			}
+			if !tc.reads && valid != tc.valid {
+				t.Errorf("%v, %s: valid is %v", encoding, name, valid)
+			}
+		}
 	}
 }

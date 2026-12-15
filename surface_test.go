@@ -256,8 +256,17 @@ func TestTheKindOfEachName(t *testing.T) {
 			{"MinLength", reflect.TypeFor[*int]()}, {"MaxLength", reflect.TypeFor[*int]()},
 			{"Length", reflect.TypeFor[*int]()}}},
 	} {
-		if tc.typ.NumField() != len(tc.fields) {
-			t.Errorf("%v has %d fields, want %d", tc.typ, tc.typ.NumField(), len(tc.fields))
+		// A ParseError holds one field besides, unexported, that only its message reads: the length
+		// in code points of a text refused for its length.
+		hidden := 0
+		if tc.typ == reflect.TypeFor[octets.ParseError]() {
+			hidden = 1
+			if last := tc.typ.Field(tc.typ.NumField() - 1); last.Name != "length" || last.Type != reflect.TypeFor[int]() || last.IsExported() {
+				t.Errorf("%v ends with %s %v, want an unexported int, length", tc.typ, last.Name, last.Type)
+			}
+		}
+		if tc.typ.NumField() != len(tc.fields)+hidden {
+			t.Errorf("%v has %d fields, want %d", tc.typ, tc.typ.NumField(), len(tc.fields)+hidden)
 			continue
 		}
 		for i, want := range tc.fields {

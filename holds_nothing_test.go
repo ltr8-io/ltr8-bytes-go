@@ -67,7 +67,12 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 				// What an error shows is a function of its fields alone, so nothing else is held.
 				switch e := err.(type) {
 				case *octets.ParseError:
-					if want := (&octets.ParseError{Reason: e.Reason, Index: e.Index}).Error(); e.Error() != want {
+					want := (&octets.ParseError{Reason: e.Reason, Index: e.Index}).Error()
+					if e.Reason == octets.ReasonLength {
+						want = fmt.Sprintf("octets: the text's length, %d code points, is not a whole number of quanta",
+							codePoints(text))
+					}
+					if e.Error() != want {
 						t.Errorf("%q: %q, want %q", text, e.Error(), want)
 					}
 				case *octets.ConstraintError:
@@ -151,6 +156,50 @@ func TestALimitCountsCodePointsAndNotBytes(t *testing.T) {
 			if _, ok := err.(*octets.ConstraintError); ok != constraint {
 				t.Errorf("%q x %d, Length 2: %v", character, characters, err)
 			}
+		}
+	}
+}
+
+var quanta = map[octets.Encoding]int{octets.Base64: 4, octets.Base64URL: 4, octets.Base32: 8, octets.Base16: 2}
+
+// A refusal for the length states the text's length in code points, each ill-formed subpart of
+// UTF-8 one, and only that: the count is of the text and the text is not in the message. A refusal
+// of another reason states an index, and no length.
+func TestALengthRefusalStatesItsLengthInCodePoints(t *testing.T) {
+	for _, character := range []string{"A", "é", "€", "\U0001F600", "\xff", "\xe2\x82", "\xf0\x9f\x98"} {
+		for _, encoding := range octets.Encodings() {
+			quantum := quanta[encoding]
+			for _, characters := range []int{1, quantum - 1, quantum + 1, 3*quantum + 1, 1000*quantum + quantum - 1} {
+				text := strings.Repeat(character, characters)
+				_, err := encoding.Parse(text)
+				refused, ok := err.(*octets.ParseError)
+				if !ok || refused.Reason != octets.ReasonLength || refused.Index != -1 {
+					t.Fatalf("%q x %d: %v", character, characters, err)
+				}
+				want := fmt.Sprintf("octets: the text's length, %d code points, is not a whole number of quanta", characters)
+				if err.Error() != want {
+					t.Errorf("%q x %d: %q, want %q", character, characters, err.Error(), want)
+				}
+				// The same refusal from a parser whose limits count the text first.
+				parser, perr := octets.NewParser(encoding, octets.ParserOptions{MaxLength: new(1 << 27)})
+				if perr != nil {
+					t.Fatal(perr)
+				}
+				if _, err := parser.Parse(text); err == nil || err.Error() != want {
+					t.Errorf("%q x %d, a parser: %v", character, characters, err)
+				}
+			}
+		}
+	}
+	// A text of whole bytes but too few characters is a length too, and one of whole characters
+	// that is not of the alphabet is a character.
+	for text, want := range map[string]string{
+		"\u00e9AA":                  "octets: the text's length, 3 code points, is not a whole number of quanta",
+		"A\u00e9\u00e9\u00e9\u00e9": "octets: the text's length, 5 code points, is not a whole number of quanta",
+		"AA\u00e9\u00e9":            "octets: no character of the alphabet at index 2",
+	} {
+		if _, err := octets.Base64.Parse(text); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %q", text, err, want)
 		}
 	}
 }
