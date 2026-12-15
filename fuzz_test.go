@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	octets "github.com/ltr8-io/ltr8-bytes-go"
+	octets "ltr8.io/bytes"
 )
 
 // FuzzParse asks every read of any bytes, under options made of the bytes of the fuzzer too, and

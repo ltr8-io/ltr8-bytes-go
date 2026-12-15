@@ -1,3 +1,3 @@
-module github.com/ltr8-io/ltr8-bytes-go
+module ltr8.io/bytes
 
 go 1.26.0

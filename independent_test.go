@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	octets "github.com/ltr8-io/ltr8-bytes-go"
+	octets "ltr8.io/bytes"
 )
 
 // This file holds the library to a second reading of RFC 4648 as the hub's README words it, which

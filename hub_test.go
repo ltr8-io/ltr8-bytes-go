@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	octets "github.com/ltr8-io/ltr8-bytes-go"
+	octets "ltr8.io/bytes"
 )
 
 var encodings = map[string]octets.Encoding{
