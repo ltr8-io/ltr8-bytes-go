@@ -25,13 +25,13 @@ const (
 )
 
 // refusal reads text and answers the reason and the index of its refusal, and fails where the read
-// is anything else. The error is asserted to be the *ParseError itself, not wrapped.
+// is anything else. The error is asserted to be the *SyntaxError itself, not wrapped.
 func refusal(t *testing.T, encoding octets.Encoding, text string) (octets.Reason, int) {
 	t.Helper()
 	got, err := encoding.Parse(text)
-	refused, ok := err.(*octets.ParseError)
+	refused, ok := err.(*octets.SyntaxError)
 	if !ok {
-		t.Fatalf("%q: %v is no *ParseError", text, err)
+		t.Fatalf("%q: %v is no *SyntaxError", text, err)
 	}
 	if got != nil {
 		t.Errorf("%q: octets %x beside a refusal", text, got)
@@ -102,7 +102,7 @@ func TestTheDefaultAndTheUpperBound(t *testing.T) {
 			if got, err = tc.read(over); got != nil {
 				t.Errorf("%d, %s: octets beside a refusal", encoding, tc.name)
 			}
-			want := &octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: tc.limit + 1}
+			want := &octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: tc.limit + 1, Bound: tc.limit}
 			if tc.name == "a Length of 128 MiB" {
 				want.Constraint = octets.ConstraintLength
 			}
@@ -464,13 +464,13 @@ func TestMessages(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: -1}, "octets: the text's length is not a whole number of quanta"},
-		{&octets.ParseError{Reason: octets.ReasonLength, Index: 7}, "octets: the text's length is not a whole number of quanta"},
-		{&octets.ParseError{Reason: octets.ReasonCharacter, Index: 3}, at(character, 3)},
-		{&octets.ParseError{Reason: octets.ReasonPadding, Index: 12}, at(padding, 12)},
-		{&octets.ParseError{Reason: octets.ReasonTrailing, Index: 0}, at(trailing, 0)},
-		{&octets.ParseError{Reason: "NEW", Index: 2}, "octets: NEW at index 2"},
-		{&octets.ParseError{}, "octets:  at index 0"},
+		{&octets.SyntaxError{Reason: octets.ReasonLength, Index: -1}, "octets: the text's length is not a whole number of quanta"},
+		{&octets.SyntaxError{Reason: octets.ReasonLength, Index: 7}, "octets: the text's length is not a whole number of quanta"},
+		{&octets.SyntaxError{Reason: octets.ReasonCharacter, Index: 3}, at(character, 3)},
+		{&octets.SyntaxError{Reason: octets.ReasonPadding, Index: 12}, at(padding, 12)},
+		{&octets.SyntaxError{Reason: octets.ReasonTrailing, Index: 0}, at(trailing, 0)},
+		{&octets.SyntaxError{Reason: "NEW", Index: 2}, "octets: NEW at index 2"},
+		{&octets.SyntaxError{}, "octets:  at index 0"},
 		{&octets.ConstraintError{Constraint: octets.ConstraintMinLength, Count: 2},
 			"octets: the text holds 2 octets, which MinLength refuses"},
 		{&octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: 16777217},
@@ -518,35 +518,40 @@ func TestErrorsHoldNoText(t *testing.T) {
 			}
 		}
 	}
-	for _, typ := range []reflect.Type{reflect.TypeFor[octets.ParseError](), reflect.TypeFor[octets.ConstraintError]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[octets.SyntaxError](), reflect.TypeFor[octets.ConstraintError]()} {
 		for i := range typ.NumField() {
 			if kind := typ.Field(i).Type.Kind(); kind != reflect.String && kind != reflect.Int {
 				t.Errorf("%v.%s is a %v, which may hold the text", typ, typ.Field(i).Name, kind)
 			}
 		}
-		// The two exported fields, and in a ParseError an unexported int for the length that its
-		// message states.
+		// The exported fields: two in a SyntaxError, which holds an unexported int for the length
+		// that its message states, and three in a ConstraintError.
 		exported := 0
 		for i := range typ.NumField() {
 			if typ.Field(i).IsExported() {
 				exported++
 			}
 		}
-		if exported != 2 || typ.NumField() > 3 || typ.NumField() == 3 && typ != reflect.TypeFor[octets.ParseError]() {
+		wantExported, wantFields := 2, 3
+		if typ == reflect.TypeFor[octets.ConstraintError]() {
+			wantExported, wantFields = 3, 3
+		}
+		if exported != wantExported || typ.NumField() > wantFields ||
+			typ.NumField() == 3 && exported == 2 && typ != reflect.TypeFor[octets.SyntaxError]() {
 			t.Errorf("%v has %d fields, %d exported", typ, typ.NumField(), exported)
 		}
 	}
 }
 
-// The error that a read answers is the *ParseError or the *ConstraintError itself, and never
+// The error that a read answers is the *SyntaxError or the *ConstraintError itself, and never
 // wrapped: a caller who asserts the type finds it, as errors.As does.
 func TestErrorsAreFoundByType(t *testing.T) {
 	_, err := octets.Base16.Parse("0")
-	refused, ok := err.(*octets.ParseError)
+	refused, ok := err.(*octets.SyntaxError)
 	if !ok || errors.Unwrap(err) != nil {
 		t.Fatalf("%T %v", err, err)
 	}
-	if found := new(*octets.ParseError); !errors.As(err, found) || *found != refused {
+	if found := new(*octets.SyntaxError); !errors.As(err, found) || *found != refused {
 		t.Error("errors.As does not find it")
 	}
 	parser, _ := octets.NewParser(octets.Base16, octets.ParserOptions{Length: new(2)})
@@ -555,7 +560,7 @@ func TestErrorsAreFoundByType(t *testing.T) {
 	if !ok || errors.Unwrap(err) != nil || limit.Constraint != octets.ConstraintLength || limit.Count != 1 {
 		t.Fatalf("%T %v", err, err)
 	}
-	if errors.As(err, new(*octets.ParseError)) || errors.As(refused, new(*octets.ConstraintError)) {
+	if errors.As(err, new(*octets.SyntaxError)) || errors.As(refused, new(*octets.ConstraintError)) {
 		t.Error("one error is found as the other")
 	}
 }

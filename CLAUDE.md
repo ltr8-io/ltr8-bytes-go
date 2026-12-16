@@ -149,7 +149,8 @@ Each is easy to break silently; the test that holds it is named.
   `TestTheCountOfEachSizeAndPadding`). A text that they
   refuse is refused for that, whatever else is wrong with it (`TestHub`).
 - **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
-  (`TestWhichOptionRefuses`).
+  (`TestWhichOptionRefuses`). A `*ConstraintError` holds that option's figure as `Bound`, and a
+  refusal of a read is a `ParserError` (`TestBoundAndParserError`).
 - **Options that admit nothing make no parser**, each message compared whole, each rule broken
   alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
   (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
@@ -191,7 +192,7 @@ Each is easy to break silently; the test that holds it is named.
 - **The text written is RFC 4648's**, padded, base32 in upper case and base16 in lower, and the
   caller's octets are not changed (`TestWriting`, `TestNothingOfTheCallerIsKept`).
 - **A message is compared whole**, and quotes none of the text (`TestMessages`). **No error holds
-  the text** (`TestErrorsHoldNoText`). A refusal is the `*ParseError` or the `*ConstraintError`
+  the text** (`TestErrorsHoldNoText`). A refusal is the `*SyntaxError` or the `*ConstraintError`
   itself, never wrapped (`TestErrorsAreFoundByType`).
 - **An encoding is named as the suite names it** (`TestEncodingNames`).
 - **A value that is no encoding panics**: `Encoding(0)`, an encoding past the four and the zero

@@ -123,7 +123,7 @@ func BenchmarkRefused(b *testing.B) {
 		} {
 			// The refusal is the one that the row names, so that no row times another.
 			_, err := tc.parser.Parse(tc.text)
-			var syntax *octets.ParseError
+			var syntax *octets.SyntaxError
 			switch {
 			case tc.reason == "":
 				if _, ok := errors.AsType[*octets.ConstraintError](err); !ok {

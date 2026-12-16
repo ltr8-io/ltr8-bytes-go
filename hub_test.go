@@ -284,8 +284,8 @@ func ask(c suiteCase) (unholdable, negative bool, err error) {
 		if err == nil {
 			return false, negative, errors.New("the options make a parser, and the case refuses them")
 		}
-		if _, ok := err.(*octets.ParseError); ok {
-			return false, negative, fmt.Errorf("the refusal of options is a ParseError: %w", err)
+		if _, ok := err.(*octets.SyntaxError); ok {
+			return false, negative, fmt.Errorf("the refusal of options is a SyntaxError: %w", err)
 		}
 		if _, ok := err.(*octets.ConstraintError); ok {
 			return false, negative, fmt.Errorf("the refusal of options is a ConstraintError: %w", err)
@@ -361,7 +361,7 @@ func optionsOf(c suiteCase) (options octets.ParserOptions, unholdable, negative 
 }
 
 func judge(c suiteCase, encoding octets.Encoding, parser octets.Parser, got []byte, err error) error {
-	var syntax *octets.ParseError
+	var syntax *octets.SyntaxError
 	var constraint *octets.ConstraintError
 	isSyntax, isConstraint := errors.As(err, &syntax), errors.As(err, &constraint)
 	switch {

@@ -186,7 +186,7 @@ func compare(encoding octets.Encoding, text string) error {
 		}
 		return nil
 	}
-	refusal, ok := err.(*octets.ParseError)
+	refusal, ok := err.(*octets.SyntaxError)
 	if !ok || got != nil {
 		return fmt.Errorf("read %x, %v, want a refusal for %s at %d", got, err, want.reason, want.index)
 	}
@@ -374,7 +374,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 			}
 			continue
 		}
-		if _, ok := err.(*octets.ParseError); !ok || valid || got != nil {
+		if _, ok := err.(*octets.SyntaxError); !ok || valid || got != nil {
 			t.Fatalf("%q %+v: %v", text, describe(options), err)
 		}
 	}

@@ -61,7 +61,7 @@ it, and they share nothing with the text or with another read.
 
 ### What it refuses
 
-A text that is not of the encoding gives a `*ParseError`, which `errors.AsType` or `errors.As`
+A text that is not of the encoding gives a `*SyntaxError`, which `errors.AsType` or `errors.As`
 finds, and which is the error itself and never a wrapper. Its `Reason` is one of four, the same in
 every port of the project, and its `Index` counts bytes from the start of the text given:
 
@@ -84,7 +84,7 @@ three.
 
 ```go
 _, err := octets.Base64.Parse("Zm9v\n\n\n\n") // The standard library's decoders take these.
-if refusal, ok := errors.AsType[*octets.ParseError](err); ok {
+if refusal, ok := errors.AsType[*octets.SyntaxError](err); ok {
 	fmt.Println(refusal.Reason, refusal.Index)
 }
 _, err = octets.Base64.Parse("Zm9vYg=")
@@ -102,7 +102,7 @@ line := "id=Zm9v$mFy;"
 raw, err := octets.Base64.Parse(line[3:7])
 fmt.Printf("%s %v\n", raw, err)
 _, err = octets.Base64.Parse(line[3:11]) // An index counts from the slice's start.
-if refusal, ok := errors.AsType[*octets.ParseError](err); ok {
+if refusal, ok := errors.AsType[*octets.SyntaxError](err); ok {
 	fmt.Println(refusal.Reason, refusal.Index)
 }
 // Output:
@@ -168,8 +168,12 @@ encoding it is the number of octets read. For any other it decides alone: `TW$=`
 A text that the options refuse gives a `*ConstraintError`, the error itself, which names the option
 and no index, and holds the number counted. The option that it names is the first that the number
 breaks of `MinLength`, `MaxLength` and `Length`. It is told from a text that is malformed by its
-type: a `*ParseError` is a fault of the text, and a `*ConstraintError` is a limit that the library
-declines to read past. Its `Constraint` is the name of the option's field.
+type: a `*SyntaxError` is a fault of the text, and a `*ConstraintError` is a limit that the library
+declines to read past. Its `Constraint` is the name of the option's field, its `Count` the number
+of octets the text holds, and its `Bound` the figure that number was held to: the `MinLength`, the
+`MaxLength` or the `Length`. Either refusal is a `ParserError`, an interface that `*SyntaxError`
+and `*ConstraintError` alone implement, so `errors.As` finds either by it, and a type switch over
+one has a `default`: a later version may add a kind.
 
 `NewParser` refuses options that admit nothing, with an error that is neither of the two: an
 encoding that is none of the four, an option below 0 or above 128 MiB, a `MinLength` above the

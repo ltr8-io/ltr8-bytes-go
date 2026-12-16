@@ -25,7 +25,7 @@ func Example() {
 
 func ExampleEncoding_Parse() {
 	_, err := octets.Base64.Parse("Zm9v\n\n\n\n") // The standard library's decoders take these.
-	if refusal, ok := errors.AsType[*octets.ParseError](err); ok {
+	if refusal, ok := errors.AsType[*octets.SyntaxError](err); ok {
 		fmt.Println(refusal.Reason, refusal.Index)
 	}
 	_, err = octets.Base64.Parse("Zm9vYg=")
@@ -40,7 +40,7 @@ func ExampleEncoding_Parse_range() {
 	raw, err := octets.Base64.Parse(line[3:7])
 	fmt.Printf("%s %v\n", raw, err)
 	_, err = octets.Base64.Parse(line[3:11]) // An index counts from the slice's start.
-	if refusal, ok := errors.AsType[*octets.ParseError](err); ok {
+	if refusal, ok := errors.AsType[*octets.SyntaxError](err); ok {
 		fmt.Println(refusal.Reason, refusal.Index)
 	}
 	// Output:
