@@ -207,10 +207,10 @@ func (s *spec) valid(text string, l limits) bool {
 func (s *spec) read(text string, l limits) ([]byte, error) {
 	count, characters, constraint := s.judgeText(text, l)
 	if constraint != "" {
-		return nil, &ConstraintError{constraint, count}
+		return nil, &ConstraintError{Constraint: constraint, Count: count, Bound: l.bound(constraint)}
 	}
 	if reason, index, length := s.refusal(text, characters); reason != "" {
-		return nil, &ParseError{Reason: reason, Index: index, length: length}
+		return nil, &SyntaxError{Reason: reason, Index: index, length: length}
 	}
 	octets := make([]byte, count)
 	s.decodeText(octets, text)

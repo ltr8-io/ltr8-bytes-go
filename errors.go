@@ -25,9 +25,9 @@ const (
 	ReasonTrailing Reason = "TRAILING"
 )
 
-// A ParseError is the refusal of a text that is not of the encoding. It holds nothing of the text,
+// A SyntaxError is the refusal of a text that is not of the encoding. It holds nothing of the text,
 // and its message quotes none of it.
-type ParseError struct {
+type SyntaxError struct {
 	// Reason is why the text is refused.
 	Reason Reason
 	// Index counts bytes from the start of the text given, and is -1 for a [ReasonLength], which
@@ -41,7 +41,7 @@ type ParseError struct {
 
 // Error says what is wrong and where, and quotes none of the text. A [ReasonLength] states the
 // text's length in code points.
-func (e *ParseError) Error() string {
+func (e *SyntaxError) Error() string {
 	switch e.Reason {
 	case ReasonLength:
 		if e.length > 0 {
@@ -83,7 +83,22 @@ type ConstraintError struct {
 	// Count is the number of octets that the text holds if it is of the encoding, worked out from
 	// its size: the bytes of the text less the "=" that end it, at 6, 6, 5 or 4 bits a character.
 	Count int
+	// Bound is the figure that the count was held to: the MinLength, the MaxLength or the Length,
+	// in octets. It is the option's and nothing of the text. A caller that builds the error sets
+	// Bound, since Go's zero value is 0, and -1 means none.
+	Bound int
 }
+
+// A ParserError is a refusal of a read: a [*SyntaxError] or a [*ConstraintError], and no other
+// type implements it. A caller finds either with errors.As and a pointer to a ParserError. A later
+// version may add a kind of refusal, so a type switch over a ParserError has a default.
+type ParserError interface {
+	error
+	parserError()
+}
+
+func (*SyntaxError) parserError()     {}
+func (*ConstraintError) parserError() {}
 
 // Error names the option and the number that breaks it.
 func (e *ConstraintError) Error() string {

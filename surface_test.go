@@ -19,11 +19,11 @@ import (
 // after 1.0.0 cannot be taken away. A name added here is added to the hub's docs/surface.md too.
 var wantSurface = []string{
 	"Base16", "Base32", "Base64", "Base64URL",
-	"Constraint", "ConstraintError", "ConstraintError.Constraint", "ConstraintError.Count",
+	"Constraint", "ConstraintError", "ConstraintError.Constraint", "ConstraintError.Bound", "ConstraintError.Count", "ParserError",
 	"ConstraintError.Error", "ConstraintLength", "ConstraintMaxLength", "ConstraintMinLength",
 	"Encoding", "Encoding.Parse", "Encoding.String", "Encoding.Text", "Encoding.Valid", "Encodings",
 	"NewParser",
-	"ParseError", "ParseError.Error", "ParseError.Index", "ParseError.Reason",
+	"SyntaxError", "SyntaxError.Error", "SyntaxError.Index", "SyntaxError.Reason",
 	"Parser", "Parser.Parse", "Parser.Valid", "Parser.Violation",
 	"ParserOptions", "ParserOptions.Length", "ParserOptions.MaxLength", "ParserOptions.MinLength",
 	"Reason", "ReasonCharacter", "ReasonLength", "ReasonPadding", "ReasonTrailing",
@@ -227,12 +227,12 @@ func TestTheKindOfEachName(t *testing.T) {
 		}
 	}
 	errorType := reflect.TypeFor[error]()
-	for _, value := range []any{octets.ParseError{}, octets.ConstraintError{}, octets.Parser{}, octets.ParserOptions{}, octets.Encoding(0)} {
+	for _, value := range []any{octets.SyntaxError{}, octets.ConstraintError{}, octets.Parser{}, octets.ParserOptions{}, octets.Encoding(0)} {
 		if reflect.TypeOf(value).Implements(errorType) {
 			t.Errorf("a %T as a value is an error: only its pointer is", value)
 		}
 	}
-	for _, value := range []any{&octets.ParseError{}, &octets.ConstraintError{}} {
+	for _, value := range []any{&octets.SyntaxError{}, &octets.ConstraintError{}} {
 		if !reflect.TypeOf(value).Implements(errorType) {
 			t.Errorf("a %T is no error", value)
 		}
@@ -248,18 +248,19 @@ func TestTheKindOfEachName(t *testing.T) {
 		typ    reflect.Type
 		fields []field
 	}{
-		{reflect.TypeFor[octets.ParseError](), []field{
+		{reflect.TypeFor[octets.SyntaxError](), []field{
 			{"Reason", reflect.TypeFor[octets.Reason]()}, {"Index", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[octets.ConstraintError](), []field{
-			{"Constraint", reflect.TypeFor[octets.Constraint]()}, {"Count", reflect.TypeFor[int]()}}},
+			{"Constraint", reflect.TypeFor[octets.Constraint]()}, {"Count", reflect.TypeFor[int]()},
+			{"Bound", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[octets.ParserOptions](), []field{
 			{"MinLength", reflect.TypeFor[*int]()}, {"MaxLength", reflect.TypeFor[*int]()},
 			{"Length", reflect.TypeFor[*int]()}}},
 	} {
-		// A ParseError holds one field besides, unexported, that only its message reads: the length
-		// in code points of a text refused for its length.
+		// A SyntaxError holds one field besides, unexported, that only its message reads: the
+		// length in code points of a text refused for its length.
 		hidden := 0
-		if tc.typ == reflect.TypeFor[octets.ParseError]() {
+		if tc.typ == reflect.TypeFor[octets.SyntaxError]() {
 			hidden = 1
 			if last := tc.typ.Field(tc.typ.NumField() - 1); last.Name != "length" || last.Type != reflect.TypeFor[int]() || last.IsExported() {
 				t.Errorf("%v ends with %s %v, want an unexported int, length", tc.typ, last.Name, last.Type)
@@ -294,7 +295,7 @@ func TestTheKindOfEachName(t *testing.T) {
 	}{
 		{reflect.TypeFor[octets.Encoding](), []string{"Parse", "String", "Text", "Valid"}},
 		{reflect.TypeFor[octets.Parser](), []string{"Parse", "Valid", "Violation"}},
-		{reflect.TypeFor[*octets.ParseError](), []string{"Error"}},
+		{reflect.TypeFor[*octets.SyntaxError](), []string{"Error"}},
 		{reflect.TypeFor[*octets.ConstraintError](), []string{"Error"}},
 	} {
 		var got []string
@@ -313,9 +314,9 @@ func TestTheKindOfEachName(t *testing.T) {
 		want reflect.Type
 	}{
 		"Encoding.Parse of a length": {func(text string) error { _, err := octets.Base16.Parse(text); return err }, "0",
-			reflect.TypeFor[*octets.ParseError]()},
+			reflect.TypeFor[*octets.SyntaxError]()},
 		"Encoding.Parse of a character": {func(text string) error { _, err := octets.Base16.Parse(text); return err }, "0g",
-			reflect.TypeFor[*octets.ParseError]()},
+			reflect.TypeFor[*octets.SyntaxError]()},
 		"Parser.Parse of a limit": {func(text string) error { _, err := parser.Parse(text); return err }, "00",
 			reflect.TypeFor[*octets.ConstraintError]()},
 		"Parser.Parse of a character": {func(text string) error { _, err := parser.Parse(text); return err }, "",
@@ -327,7 +328,7 @@ func TestTheKindOfEachName(t *testing.T) {
 	}
 	// A parser is made by a function, and its error is no error of a text.
 	if _, err := octets.NewParser(0, octets.ParserOptions{}); err == nil ||
-		reflect.TypeOf(err) == reflect.TypeFor[*octets.ParseError]() ||
+		reflect.TypeOf(err) == reflect.TypeFor[*octets.SyntaxError]() ||
 		reflect.TypeOf(err) == reflect.TypeFor[*octets.ConstraintError]() {
 		t.Errorf("NewParser answers a %T for no encoding", err)
 	}

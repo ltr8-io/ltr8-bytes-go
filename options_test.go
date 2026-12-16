@@ -5,6 +5,7 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -83,8 +84,8 @@ func TestOptions(t *testing.T) {
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
-		if _, ok := err.(*octets.ParseError); ok {
-			t.Errorf("%s: the refusal of options is a ParseError", tc.name)
+		if _, ok := err.(*octets.SyntaxError); ok {
+			t.Errorf("%s: the refusal of options is a SyntaxError", tc.name)
 		}
 		if _, ok := err.(*octets.ConstraintError); ok {
 			t.Errorf("%s: the refusal of options is a ConstraintError", tc.name)
@@ -357,8 +358,8 @@ func TestARangeOfALargerText(t *testing.T) {
 				tc.encoding.Valid(slice) != (wantErr == nil) {
 				t.Errorf("%q within %q: %x, %v, want %x, %v", tc.text, larger, got, err, want, wantErr)
 			}
-			if refused, ok := err.(*octets.ParseError); ok {
-				plain := wantErr.(*octets.ParseError)
+			if refused, ok := err.(*octets.SyntaxError); ok {
+				plain := wantErr.(*octets.SyntaxError)
 				if refused.Index != plain.Index {
 					t.Errorf("%q within %q: the index is %d, want %d", tc.text, larger, refused.Index, plain.Index)
 				}
@@ -453,4 +454,40 @@ func TestTextAllocatesTheTextAlone(t *testing.T) {
 		}
 	}
 	_ = sink
+}
+
+// A ConstraintError holds the figure its count was held to, as Bound, and is a ParserError beside
+// a SyntaxError.
+func TestBoundAndParserError(t *testing.T) {
+	both := octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}
+	for _, tc := range []struct {
+		options octets.ParserOptions
+		count   int
+		bound   int
+	}{
+		{both, 1, 2}, {both, 6, 5}, {both, 3, 4},
+		{octets.ParserOptions{}, defMax + 1, defMax},
+		{octets.ParserOptions{MaxLength: new(0)}, 1, 0},
+	} {
+		parser, err := octets.NewParser(octets.Base16, tc.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = parser.Parse(textOfZeros(octets.Base16, tc.count))
+		var refusal octets.ParserError
+		if !errors.As(err, &refusal) {
+			t.Fatalf("%s, %d octets: %v is no ParserError", describe(tc.options), tc.count, err)
+		}
+		if c, ok := refusal.(*octets.ConstraintError); !ok || c.Bound != tc.bound {
+			t.Errorf("%s, %d octets: %#v, want Bound %d", describe(tc.options), tc.count, refusal, tc.bound)
+		}
+	}
+	_, err := octets.Base16.Parse("zz")
+	var refusal octets.ParserError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("%v", err)
+	}
+	if _, ok := refusal.(*octets.SyntaxError); !ok {
+		t.Errorf("a %T", refusal)
+	}
 }

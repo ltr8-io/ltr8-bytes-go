@@ -50,7 +50,7 @@ func Encodings() []Encoding {
 }
 
 // Parse reads text as the encoding writes it, and answers its octets. A text that is not of the
-// encoding is refused with a [*ParseError]. A text of more than 16 MiB of octets is refused with a
+// encoding is refused with a [*SyntaxError]. A text of more than 16 MiB of octets is refused with a
 // [*ConstraintError] before any of it is read: [NewParser] makes a parser for a longer one, to 128
 // MiB. The octets beside a refusal are nil, and those of the empty text are empty and not nil.
 //

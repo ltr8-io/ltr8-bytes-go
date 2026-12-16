@@ -33,6 +33,17 @@ func (l limits) judge(count int) Constraint {
 	return ""
 }
 
+// bound is the figure of the option that a count broke: the MinLength, the MaxLength or the Length.
+func (l limits) bound(c Constraint) int {
+	switch c {
+	case ConstraintMinLength:
+		return l.min
+	case ConstraintMaxLength:
+		return l.max
+	}
+	return l.length
+}
+
 // ParserOptions are the options of a [Parser]: the number of octets that a text may hold. Each is
 // an option set where it is not nil, since 0 is a number that a caller sets, and a nil one is not
 // set. A caller writes one as new(32).
@@ -114,7 +125,7 @@ func NewParser(encoding Encoding, options ParserOptions) (Parser, error) {
 
 // Parse reads text as [Encoding.Parse] does, under the options. A text whose octets break one is
 // refused first, from its size and before any character is read, with a [*ConstraintError]; a text
-// that is not of the encoding is refused with a [*ParseError]. The octets beside either are nil.
+// that is not of the encoding is refused with a [*SyntaxError]. The octets beside either are nil.
 // The zero Parser panics.
 func (p Parser) Parse(text string) ([]byte, error) {
 	return p.encoding.spec().read(text, p.limits)

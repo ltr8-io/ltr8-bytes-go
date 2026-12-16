@@ -54,7 +54,7 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 					continue
 				}
 				switch err.(type) {
-				case *octets.ParseError:
+				case *octets.SyntaxError:
 					refusals++
 				case *octets.ConstraintError:
 					constraints++
@@ -66,8 +66,8 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 				}
 				// What an error shows is a function of its fields alone, so nothing else is held.
 				switch e := err.(type) {
-				case *octets.ParseError:
-					want := (&octets.ParseError{Reason: e.Reason, Index: e.Index}).Error()
+				case *octets.SyntaxError:
+					want := (&octets.SyntaxError{Reason: e.Reason, Index: e.Index}).Error()
 					if e.Reason == octets.ReasonLength {
 						want = fmt.Sprintf("octets: the text's length, %d code points, is not a whole number of quanta",
 							codePoints(text))
@@ -76,7 +76,7 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 						t.Errorf("%q: %q, want %q", text, e.Error(), want)
 					}
 				case *octets.ConstraintError:
-					if want := (&octets.ConstraintError{Constraint: e.Constraint, Count: e.Count}).Error(); e.Error() != want {
+					if want := (&octets.ConstraintError{Constraint: e.Constraint, Count: e.Count, Bound: e.Bound}).Error(); e.Error() != want {
 						t.Errorf("%q: %q, want %q", text, e.Error(), want)
 					}
 				}
@@ -106,7 +106,7 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 func asValue(err error) *any {
 	var shown any
 	switch e := err.(type) {
-	case *octets.ParseError:
+	case *octets.SyntaxError:
 		shown = *e
 	case *octets.ConstraintError:
 		shown = *e
@@ -172,7 +172,7 @@ func TestALengthRefusalStatesItsLengthInCodePoints(t *testing.T) {
 			for _, characters := range []int{1, quantum - 1, quantum + 1, 3*quantum + 1, 1000*quantum + quantum - 1} {
 				text := strings.Repeat(character, characters)
 				_, err := encoding.Parse(text)
-				refused, ok := err.(*octets.ParseError)
+				refused, ok := err.(*octets.SyntaxError)
 				if !ok || refused.Reason != octets.ReasonLength || refused.Index != -1 {
 					t.Fatalf("%q x %d: %v", character, characters, err)
 				}
