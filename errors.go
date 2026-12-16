@@ -84,7 +84,8 @@ type ConstraintError struct {
 	// its size: the bytes of the text less the "=" that end it, at 6, 6, 5 or 4 bits a character.
 	Count int
 	// Bound is the figure that the count was held to: the MinLength, the MaxLength or the Length,
-	// in octets. It is the option's and nothing of the text.
+	// in octets. It is the option's and nothing of the text. A caller that builds the error sets
+	// Bound, since Go's zero value is 0, and -1 means none.
 	Bound int
 }
 

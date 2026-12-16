@@ -4,7 +4,7 @@
 [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648): base64, base64url, base32 and base16, four of
 the five encodings that the RFC defines: base32hex of its section 7 is not read. It reads strictly,
 as the RFC's section 3.3 requires, tells a caller why and where a text is refused, and
-refuses a text of more octets than a limit allows before it judges any character of it.
+refuses a text of more octets than a bound allows before it judges any character of it.
 
 The value is the language's own: octets are a `[]byte` and a text is a `string`, and the package
 defines no type for either. Its one dependency is
@@ -118,7 +118,7 @@ or a cause. A caller that shows its text quotes it itself, with ltr8-unicode-uni
 ## How many octets a text may hold
 
 A text of more than 16 MiB of octets is refused, and a caller can raise that to 128 MiB and no
-further. The limits are the library's and no standard's: RFC 4648 bounds no text. They count the
+further. The bounds are the library's and no standard's: RFC 4648 bounds no text. They count the
 octets that the text holds if it is of the encoding, and not its characters.
 
 | What is read | Default | At most | Counted in |
@@ -168,12 +168,12 @@ encoding it is the number of octets read. For any other it decides alone: `TW$=`
 A text that the options refuse gives a `*ConstraintError`, the error itself, which names the option
 and no index, and holds the number counted. The option that it names is the first that the number
 breaks of `MinLength`, `MaxLength` and `Length`. It is told from a text that is malformed by its
-type: a `*SyntaxError` is a fault of the text, and a `*ConstraintError` is a limit that the library
-declines to read past. Its `Constraint` is the name of the option's field, its `Count` the number
-of octets the text holds, and its `Bound` the figure that number was held to: the `MinLength`, the
-`MaxLength` or the `Length`. Either refusal is a `ParserError`, an interface that `*SyntaxError`
-and `*ConstraintError` alone implement, so `errors.As` finds either by it, and a type switch over
-one has a `default`: a later version may add a kind.
+type: a `*SyntaxError` is a fault of the text, and a `*ConstraintError` is a `max_length` or a
+length that the library declines to read past. Its `Constraint` is the name of the option's field,
+its `Count` the number of octets the text holds, and its `Bound` the figure that number was held
+to: the `MinLength`, the `MaxLength` or the `Length`. Either refusal is a `ParserError`, an
+interface that `*SyntaxError` and `*ConstraintError` alone implement, so `errors.As` finds either by
+it, and a type switch over one has a `default`: a later version may add a kind.
 
 `NewParser` refuses options that admit nothing, with an error that is neither of the two: an
 encoding that is none of the four, an option below 0 or above 128 MiB, a `MinLength` above the
