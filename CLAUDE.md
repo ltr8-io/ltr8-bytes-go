@@ -5,7 +5,7 @@ defines them, strictly, and holds a read to a number of octets.
 
 `encoding.go` holds the `Encoding` and the write, `parse.go` the strict scan, the count and the
 decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. Its one dependency
-is ltr8-unicode-units 1.0.0, for the count of code points: the value is the language's own, a
+is ltr8-unicode-units 1.0.1, for the count of code points: the value is the language's own, a
 `[]byte` for the octets and a `string` for the text, and the package never hands a read to the
 standard library's decoders, which skip a line break and take more than RFC 4648's text. It writes
 with the standard library's encoders, which write what the RFC writes.
@@ -112,7 +112,7 @@ Release.
 
 ## Conventions
 
-- Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.0, for the tests too. No `unsafe` but in
+- Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.1, for the tests too. No `unsafe` but in
   `guard_test.go`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
@@ -216,7 +216,7 @@ Each is easy to break silently; the test that holds it is named.
   (`TestThePublicSurface`), by kind as well: the types are their own, an error is a pointer's, and
   the fields are exact, none embedded (`TestTheKindOfEachName`). The names of a reason and of a
   constraint are the suite's (`TestTheNamesAreTheSuites`). **The one dependency is
-  `ltr8.io/unicode-units` 1.0.0** and no other (`TestNoDependency`).
+  `ltr8.io/unicode-units` 1.0.1** and no other (`TestNoDependency`).
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).

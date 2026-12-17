@@ -170,8 +170,8 @@ func TestNoDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(mod), "replace") || strings.Count(string(mod), "require") != 1 ||
-		!strings.Contains(string(mod), "\nrequire ltr8.io/unicode-units v1.0.0\n") {
-		t.Errorf("go.mod holds a dependency other than ltr8.io/unicode-units v1.0.0:\n%s", mod)
+		!strings.Contains(string(mod), "\nrequire ltr8.io/unicode-units v1.0.1\n") {
+		t.Errorf("go.mod holds a dependency other than ltr8.io/unicode-units v1.0.1:\n%s", mod)
 	}
 	if !strings.Contains(string(mod), "\ngo 1.26.0\n") {
 		t.Errorf("go.mod does not name the oldest Go that the library needs, 1.26.0:\n%s", mod)
@@ -181,8 +181,8 @@ func TestNoDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(sum)), "\n") {
-		if !strings.HasPrefix(line, "ltr8.io/unicode-units v1.0.0") {
-			t.Errorf("go.sum holds %q, which is no line of ltr8.io/unicode-units v1.0.0", line)
+		if !strings.HasPrefix(line, "ltr8.io/unicode-units v1.0.1") {
+			t.Errorf("go.sum holds %q, which is no line of ltr8.io/unicode-units v1.0.1", line)
 		}
 	}
 }
