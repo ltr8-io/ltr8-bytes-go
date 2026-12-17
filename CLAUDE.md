@@ -91,22 +91,18 @@ line. CI is matched to the head commit: `gh run list --commit "$(git rev-parse H
 
 A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there is no registry to
 hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no tag
-is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**: no
-`go get`, `go install`, `go list -m` or `go mod download` of its path, and
-`GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` is set in every command, and stays until the standards'
-setup notes take it out. A Go port is tagged with a minor or major version only when every port of
-the project is ready, and with a patch when it is ready itself.
+is made here before that word. A Go port is tagged with a minor or major version only when every
+port of the project is ready, and with a patch when it is ready itself.
 
 1. A pull request gives `CHANGELOG.md`'s section its version and day, and takes from the README
-   that nothing is released, with the `go get ltr8.io/bytes@v<version>` line in its place, and the
-   README's advice to set `GOPRIVATE`. No file of the build changes. What is wrong in it cannot be
+   that nothing is released, with the `go get ltr8.io/bytes@v<version>` line in its place. No file
+   of the build changes. What is wrong in it cannot be
    mended after the tag, the day among it.
 2. CI is green for its merge commit on `main`, matched by SHA. That commit is tagged `v<version>`
    on the owner's word, and pushing the tag is the owner's own act. A tag is never moved or used
    again, and there is no `release.yml`: a workflow on the tag would come after it is public.
 3. After the tag, the proxy is asked once, which lists the version and brings it to pkg.go.dev:
-   `GOPROXY=proxy.golang.org go list -m ltr8.io/bytes@v<version>`. `GOPRIVATE` stays in CI and
-   here until the standards' setup notes take it out.
+   `GOPROXY=proxy.golang.org go list -m ltr8.io/bytes@v<version>`.
 
 The rest, a bad version's retraction among it, is in the standards' `docs/port-setup.md`, Go,
 Release.
