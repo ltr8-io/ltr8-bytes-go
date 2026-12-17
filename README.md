@@ -8,14 +8,16 @@ refuses a text of more octets than a bound allows before it judges any character
 
 The value is the language's own: octets are a `[]byte` and a text is a `string`, and the package
 defines no type for either. Its one dependency is
-[ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0.0, which counts the code
+[ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units) 1.0.1, which counts the code
 points of a text.
 
 It is the Go port of the ltr8-bytes project, one library in several languages, whose hub is
 [ltr8-io/ltr8-bytes](https://github.com/ltr8-io/ltr8-bytes). The documentation of the ltr8 libraries
 is published at https://ltr8.io.
 
-Nothing is released yet.
+```
+go get ltr8.io/bytes@v1.0.0
+```
 
 ## Use
 
@@ -261,14 +263,11 @@ write with: its encoders write what RFC 4648 writes, which a test holds.
 
 ## Requirements
 
-Go 1.26 or later, and ltr8-unicode-units 1.0.0, which the module requires. Go reads it from its
-go-import tag, so a program or a build sets `GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` to keep Go
-from asking a proxy or the checksum database for any ltr8 module.
+Go 1.26 or later, and ltr8-unicode-units 1.0.1, which the module requires.
 
 ## Building
 
 ```sh
-export GOPRIVATE='github.com/ltr8-io/*,ltr8.io/*'    # for every go command below
 ./scripts/fetch-references.sh    # the conformance suite the tests read, from the hub
 test -z "$(gofmt -l .)"
 go mod tidy -diff

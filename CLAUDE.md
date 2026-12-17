@@ -5,7 +5,7 @@ defines them, strictly, and holds a read to a number of octets.
 
 `encoding.go` holds the `Encoding` and the write, `parse.go` the strict scan, the count and the
 decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. Its one dependency
-is ltr8-unicode-units 1.0.0, for the count of code points: the value is the language's own, a
+is ltr8-unicode-units 1.0.1, for the count of code points: the value is the language's own, a
 `[]byte` for the octets and a `string` for the text, and the package never hands a read to the
 standard library's decoders, which skip a line break and take more than RFC 4648's text. It writes
 with the standard library's encoders, which write what the RFC writes.
@@ -36,7 +36,8 @@ Five rules are the project's:
   when its fix is released in every port it names. No issue is opened here, and no pull request
   is taken from outside the project (`CONTRIBUTING.md`): a change is made in every port at once.
 - **The `MAJOR.MINOR` is the project's**, the same in every port, and the patch is this port's own.
-  No file here holds a version: a Go module's version is its tag, and the owner agrees one first.
+  No file of the build holds this module's version:
+  a Go module's version is its tag, and the owner agrees one first.
 
 ## Build
 
@@ -92,9 +93,9 @@ A release waits for the owner's word. **A tag `vX.Y.Z` is the release**: there i
 hold it for a review, and Go's module proxy keeps for good the first copy it is asked for. So no tag
 is made here before that word, and **nothing asks the proxy or pkg.go.dev for this module**: no
 `go get`, `go install`, `go list -m` or `go mod download` of its path, and
-`GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` is set in every command, and stays until the first
-release. A Go port is tagged with a minor or major version only when every port of the project is
-ready, and with a patch when it is ready itself.
+`GOPRIVATE=github.com/ltr8-io/*,ltr8.io/*` is set in every command, and stays until the standards'
+setup notes take it out. A Go port is tagged with a minor or major version only when every port of
+the project is ready, and with a patch when it is ready itself.
 
 1. A pull request gives `CHANGELOG.md`'s section its version and day, and takes from the README
    that nothing is released, with the `go get ltr8.io/bytes@v<version>` line in its place, and the
@@ -112,7 +113,7 @@ Release.
 
 ## Conventions
 
-- Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.0, for the tests too. No `unsafe` but in
+- Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.1, for the tests too. No `unsafe` but in
   `guard_test.go`.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
@@ -216,7 +217,7 @@ Each is easy to break silently; the test that holds it is named.
   (`TestThePublicSurface`), by kind as well: the types are their own, an error is a pointer's, and
   the fields are exact, none embedded (`TestTheKindOfEachName`). The names of a reason and of a
   constraint are the suite's (`TestTheNamesAreTheSuites`). **The one dependency is
-  `ltr8.io/unicode-units` 1.0.0** and no other (`TestNoDependency`).
+  `ltr8.io/unicode-units` 1.0.1** and no other (`TestNoDependency`).
 - **The README's examples are the example tests** (`TestReadmeExamplesAreRun`).
 - **No literal control character, and no prose line past 100 columns**
   (`TestNoLiteralControlCharacters`, `TestLinesAreWithin100Columns`).
