@@ -169,3 +169,35 @@ func BenchmarkRefused(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkTheCountOfARefusal reads texts of 179 MB, the length of base64's greatest, that
+// Standard refuses for its MaxLength: the refusal states the octets the text holds, so it counts
+// the text's code points whole, at a cost that turns on what the text is made of. The rate is of
+// the text's bytes.
+func BenchmarkTheCountOfARefusal(b *testing.B) {
+	n := len(textOfZeros(octets.Base64, topMax))
+	mixed := "\u00e9\u20ac\U0001F600" // Characters of two, three and four octets.
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{"ASCII", strings.Repeat("A", n)},
+		{"characters of two to four octets", strings.Repeat(mixed, n/len(mixed))},
+		{"ill-formed octets", strings.Repeat("\xff", n)},
+	} {
+		_, err := octets.Standard.Parse(tc.text)
+		if refused, ok := errors.AsType[*octets.ConstraintError](err); !ok ||
+			refused.Constraint != octets.ConstraintMaxLength {
+			b.Fatalf("%s: %v, want a refusal for the MaxLength", tc.name, err)
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(int64(len(tc.text)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := octets.Standard.Parse(tc.text); err == nil {
+					b.Fatal("read")
+				}
+			}
+		})
+	}
+}

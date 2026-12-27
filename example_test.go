@@ -126,7 +126,7 @@ func ExampleFormat_Append() {
 	fmt.Println(format.Writable([]byte{1, 2, 3}))
 	// Output:
 	// 0xbeef <nil>
-	// octets: 3 octets to write, which MaxLength refuses
+	// octets: the text holds 3 octets, which MaxLength refuses
 	// false
 }
 

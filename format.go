@@ -218,9 +218,10 @@ func (f *Format) AllowMissingPadding() bool {
 // A ReadRefusal makes the error that a refused read of a [Format] returns, and the read returns it
 // as it is. A format is made with one, or with nil for the library's own. A method is called only
 // where a read refuses: never by a TryParse, a Valid or a Count. Each is handed the very string the
-// read was given, the same string, and the range read; a read of a []byte hands the whole array as
-// a new string, made for the call alone, whose every byte is the array's. Then the format that
-// refused, and why. An error answered must not be nil: a nil one panics.
+// read was given, the same string, and the range read; a read of a []byte hands the array up to the
+// range's end, text[:to], as a new string made for the call alone, whose every byte is the array's,
+// so that every index is an index into the array and nothing past the range is copied. Then the
+// format that refused, and why. An error answered must not be nil: a nil one panics.
 type ReadRefusal interface {
 	// Syntax is the error for text[from:to], which is not of the format's encoding: why, and
 	// where, as a byte index into text, counted from its start and not from from, or -1 for a
@@ -291,12 +292,27 @@ func refuseRead[T text](f *Format, text T, from, to int, j judged) error {
 		}
 		return &SyntaxError{Reason: j.reason, Index: at(from, j.index), length: j.length}
 	}
-	whole := stringOf(text)
+	// The very string, or the octets up to the range's end, copied: every index into them is an
+	// index into the array, and nothing past the range is copied.
+	handed, ok := any(text).(string)
+	if !ok {
+		handed = string(any(text).([]byte)[:to])
+	}
 	if j.constraint != "" {
-		return answered(f.read.Length(whole, from, to, f, j.constraint, int64(j.count), f.limits.bound(j.constraint)),
+		return answered(f.read.Length(handed, from, to, f, j.constraint, int64(j.count), f.limits.bound(j.constraint)),
 			"ReadRefusal", "Length")
 	}
-	return answered(f.read.Syntax(whole, from, to, f, j.reason, at(from, j.index)), "ReadRefusal", "Syntax")
+	return answered(f.read.Syntax(handed, from, to, f, j.reason, at(from, j.index)), "ReadRefusal", "Syntax")
+}
+
+// within answers text[from:to], and panics where that is no range of the text, before any octet is
+// read. The range is held to len(text) here, since a slice of a []byte is held to its capacity
+// alone and would read octets past its length, which the caller never passed.
+func within[T text](text T, from, to int) T {
+	if from < 0 || to < from || to > len(text) {
+		panic(fmt.Sprintf("octets: the range [%d, %d) is out of range of a text of %d bytes", from, to, len(text)))
+	}
+	return text[from:to]
 }
 
 func answered(err error, refusal, method string) error {
@@ -318,7 +334,7 @@ func tried[T text](f *Format, text T) (int, bool) {
 }
 
 func parse[T text](f *Format, text T, from, to int) ([]byte, error) {
-	part := text[from:to]
+	part := within(text, from, to)
 	j := judge(f, part)
 	if !j.ok() {
 		return nil, refuseRead(f, text, from, to, j)
@@ -329,7 +345,7 @@ func parse[T text](f *Format, text T, from, to int) ([]byte, error) {
 }
 
 func tryParse[T text](f *Format, text T, from, to int) ([]byte, bool) {
-	part := text[from:to]
+	part := within(text, from, to)
 	n, ok := tried(f, part)
 	if !ok {
 		return nil, false
@@ -348,7 +364,7 @@ func tryParse[T text](f *Format, text T, from, to int) ([]byte, bool) {
 func (f *Format) Parse(text string) ([]byte, error) { return parse(f, text, 0, len(text)) }
 
 // ParseRange reads text[from:to] as [Format.Parse] reads a text. An index of a refusal counts from
-// the start of text, and not from from. A range out of the text panics, as text[from:to] does.
+// the start of text, and not from from. A range out of the text panics, before any of it is read.
 func (f *Format) ParseRange(text string, from, to int) ([]byte, error) {
 	return parse(f, text, from, to)
 }
@@ -356,7 +372,8 @@ func (f *Format) ParseRange(text string, from, to int) ([]byte, error) {
 // ParseBytes reads text[from:to], ASCII octets, as [Format.Parse] reads a text. It judges the
 // octets where they are, and counts their characters as UTF-8 decodes them, each maximal subpart
 // of an ill-formed sequence one. An index counts octets from the start of text. A range out of the
-// array panics.
+// array panics, held to its length and not its capacity: every read of octets reads no octet past
+// len(text), which the caller did not pass.
 func (f *Format) ParseBytes(text []byte, from, to int) ([]byte, error) {
 	return parse(f, text, from, to)
 }
@@ -378,7 +395,7 @@ func (f *Format) TryParseBytes(text []byte, from, to int) ([]byte, bool) {
 }
 
 func parseString[T text](f *Format, text T, from, to int) (string, error) {
-	part := text[from:to]
+	part := within(text, from, to)
 	if j := judge(f, part); !j.ok() {
 		return "", refuseRead(f, text, from, to, j)
 	}
@@ -386,7 +403,7 @@ func parseString[T text](f *Format, text T, from, to int) (string, error) {
 }
 
 func tryParseString[T text](f *Format, text T, from, to int) (string, bool) {
-	part := text[from:to]
+	part := within(text, from, to)
 	if _, ok := tried(f, part); !ok {
 		return "", false
 	}
@@ -435,13 +452,13 @@ func (f *Format) Valid(text string) bool { _, ok := tried(f, text); return ok }
 
 // ValidRange reports whether [Format.ParseRange] reads text[from:to].
 func (f *Format) ValidRange(text string, from, to int) bool {
-	_, ok := tried(f, text[from:to])
+	_, ok := tried(f, within(text, from, to))
 	return ok
 }
 
 // ValidBytes reports whether [Format.ParseBytes] reads text[from:to].
 func (f *Format) ValidBytes(text []byte, from, to int) bool {
-	_, ok := tried(f, text[from:to])
+	_, ok := tried(f, within(text, from, to))
 	return ok
 }
 
@@ -454,7 +471,7 @@ func room(dst []byte, n int) {
 }
 
 func parseInto[T text](f *Format, dst []byte, text T, from, to int) (int, error) {
-	part := text[from:to]
+	part := within(text, from, to)
 	j := judge(f, part)
 	if !j.ok() {
 		return 0, refuseRead(f, text, from, to, j)
@@ -465,7 +482,7 @@ func parseInto[T text](f *Format, dst []byte, text T, from, to int) (int, error)
 }
 
 func tryParseInto[T text](f *Format, dst []byte, text T, from, to int) (int, bool) {
-	part := text[from:to]
+	part := within(text, from, to)
 	n, ok := tried(f, part)
 	if !ok {
 		return 0, false
@@ -522,12 +539,12 @@ func (f *Format) Count(text string) (int, bool) { return count(f.spec(), text, f
 
 // CountRange answers [Format.Count] of text[from:to].
 func (f *Format) CountRange(text string, from, to int) (int, bool) {
-	return count(f.spec(), text[from:to], f.missing)
+	return count(f.spec(), within(text, from, to), f.missing)
 }
 
 // CountBytes answers [Format.Count] of the octets text[from:to].
 func (f *Format) CountBytes(text []byte, from, to int) (int, bool) {
-	return count(f.spec(), text[from:to], f.missing)
+	return count(f.spec(), within(text, from, to), f.missing)
 }
 
 func parseValue[T text, V any](f *Format, text T, from, to int, value func(octets []byte) V) (V, error) {
@@ -602,7 +619,7 @@ func (f *Format) Append(dst, octets []byte) ([]byte, error) {
 	f.spec()
 	if c := f.limits.judge(len(octets)); c != "" {
 		if f.write == nil {
-			return dst, &ConstraintError{Constraint: c, Count: int64(len(octets)), Bound: f.limits.bound(c), write: true}
+			return dst, &ConstraintError{Constraint: c, Count: int64(len(octets)), Bound: f.limits.bound(c)}
 		}
 		return dst, answered(f.write.Length(f, c, int64(len(octets)), f.limits.bound(c)), "WriteRefusal", "Length")
 	}

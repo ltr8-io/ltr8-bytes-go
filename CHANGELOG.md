@@ -38,12 +38,20 @@ What it gains:
   was.
 - `ReadRefusal` and `WriteRefusal`, interfaces whose methods make the error a refused read or write
   returns, each handed the format: a read's `Syntax` and `Length` the very string the read was
-  given and its range, and `Length` the count of octets and the bound; a write's `Syntax` the text
-  written, and `Length` no text. A nil one is the library's errors. A refusal that answers a nil
+  given and its range, a read of a `[]byte` the array up to the range's end as a new string, and
+  `Length` the count of octets and the bound; a write's `Syntax` the text written, and `Length` no
+  text. A nil one is the library's errors. A refusal that answers a nil
   error panics.
 - `AllowMissingPadding`, an option of base64 and base64url, off unless set: a last quantum short
   of its padding is read, as RFC 9651 and RFC 7515 write it, and a write pads
   (ltr8-io/ltr8-bytes#55). `NewFormat` refuses it for base32 and base16.
+
+What no longer compiles:
+
+- A call of `Encoding.Parse`, `Encoding.Valid`, `Encoding.Text`, `NewParser` or a `Parser`'s
+  method, and a use of the types `Parser` and `ParserOptions`.
+- `ConstraintError.Count` or `ConstraintError.Bound` where an `int` is wanted, and a
+  `ConstraintError` made of `int` figures: they are `int64`.
 
 What it must change:
 
@@ -51,13 +59,16 @@ What it must change:
   for each. `new(32)` of an option becomes `new(int64(32))`. The format beside an error of
   `NewFormat` is nil, where the `Parser` beside one was the zero one. `Violation(raw)` becomes
   `Writable(raw)`, and the option it named is named by `Append`'s refusal.
-- `ConstraintError.Count` and `ConstraintError.Bound` are `int64`, and were `int`. The error holds
-  besides an unexported mark of a write, which its message states, and is 48 bytes, and was 32.
+- `ConstraintError.Count` and `ConstraintError.Bound` are `int64`, and were `int`. The error has
+  the same three fields and the same message, of a read and a write alike, so an error a caller
+  makes of its fields equals the library's.
 - A format's write is held to the format's `MinLength`, `MaxLength` and `Length`, as its read is:
   `Standard.Append` refuses more than 16 MiB of octets, where `Encoding.Text` wrote any number.
-  Its refusal is a `*ConstraintError` whose message names the octets to write.
-- The zero `Encoding` is the option not set, and a format of it reads base64: `NewParser` refused
-  it and `Encoding(0).Parse` panicked.
+  Its refusal is a `*ConstraintError`, the read's, whose `Count` is the octets to write.
+- The zero `Encoding` is the option not set, and now makes a base64 format: `NewFormat` of the zero
+  `Options` answers base64's format, where 1.0.0's `NewParser` refused the zero `Encoding` with an
+  error and `Encoding(0).Parse` panicked. A caller who relied on that refusal to catch an encoding
+  left unset sets one.
 - A `Length` set and a `MaxLength` not admit at most 128 MiB of octets: a text of more is refused
   for the `MaxLength`, with a `Bound` of 134,217,728, where 1.0.0 refused it for the `Length`
   (ltr8-io/ltr8-bytes#58). `MaxLength()` answers 128 MiB there.

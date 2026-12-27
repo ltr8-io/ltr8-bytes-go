@@ -216,7 +216,7 @@ fmt.Println(err)
 fmt.Println(format.Writable([]byte{1, 2, 3}))
 // Output:
 // 0xbeef <nil>
-// octets: 3 octets to write, which MaxLength refuses
+// octets: the text holds 3 octets, which MaxLength refuses
 // false
 ```
 
@@ -330,8 +330,9 @@ was read or written, then the format that refused, then why:
 | `WriteRefusal.Syntax(text, f, reason, index)` | `AppendString` of a text the read refuses | the caller's own string | as the read's |
 | `WriteRefusal.Length(f, constraint, count, bound)` | every write whose octets break an option | no text and no octets: their count, and the bound | states the number and the bound |
 
-A read of octets hands its refusal the whole array as a new string, made for the call alone, whose
-every byte is the array's, so that an index into it is one into the array. A method is called only
+A read of octets hands its refusal the array up to the range's end, `text[:to]`, as a new string
+made for the call alone, whose every byte is the array's, so that an index into it is one into the
+array, and nothing past the range is copied. A method is called only
 where a read or a write refuses: never by a `TryParse`, a check, a count, or a read or a write that
 succeeds. Each answers an error and never a value; a nil error panics. The library's own errors are
 what a format of a nil refusal returns, and a caller that answers some kinds itself makes the
@@ -407,16 +408,27 @@ three runs on a machine that other work shared:
 | `Valid` of it, which allocates nothing | 35 ms | 89 ms | 75 ms |
 | `Append` of 128 MiB of octets, into an array that has room, which allocates nothing | 46 ms | 37 ms | 79 ms |
 | A refusal at the last character | 71 ms, and 32 bytes | 130 ms, and 32 bytes | 129 ms, and 32 bytes |
-| A refusal for the limit, which counts the text once | 37 ms, and 48 bytes | 42 ms, and 48 bytes | 54 ms, and 48 bytes |
+| A refusal for the limit, which counts the text once | 41 ms, and 32 bytes | 52 ms, and 32 bytes | 63 ms, and 32 bytes |
+
+The count of a text that a limit refuses turns on what the text is made of. `Standard` refuses each
+of these texts of 179 MB for its `MaxLength`, and counts its code points whole, allocating its error
+of 32 bytes alone (`BenchmarkTheCountOfARefusal`, the least of three runs, as above):
+
+| A text of 179 MB of | The refusal | A second of the count reads |
+|---|---|---|
+| ASCII | 49 ms | 3.7 GB |
+| characters of two to four octets, `é€😀` repeated | 154 ms | 1.2 GB |
+| ill-formed octets, `0xFF` repeated, each a code point | 660 ms | 0.27 GB |
 
 A text that is refused at its last character is scanned whole first, so it costs a scan of the text
 and not less: about 2.5 GB of text a second in base64, 1.7 in base32 and 2.1 in base16 for the texts
 of the row, which are 179 MB, 215 MB and 268 MB. It allocates its error alone. A text that a limit
-refuses is counted in code points, since the refusal states the number, and costs the count: a count
-reads at some 5 GB a second. `Valid` makes no count: a text that it accepts is ASCII, so it judges
-the limits from the size and scans only a text that they admit. A refusal through a caller's refusal
-allocates what the caller's method does, and of a read of octets the string of the array. The
-figures move with the machine; the allocations do not, and a test holds them.
+refuses is counted in code points, since the refusal states the number, and costs the count, which
+the second table gives; 1.0.0 counted the same texts at the same cost. `Valid` makes no count: a
+text that it accepts is ASCII, so it judges the limits from the size and scans only a text that they
+admit. A refusal through a caller's refusal allocates what the caller's method does, and of a read
+of octets the string of the array up to the range's end. The figures move with the machine; the
+allocations do not, and a test holds them.
 
 ## The standard library's own reads
 

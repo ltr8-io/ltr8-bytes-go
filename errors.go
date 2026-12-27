@@ -90,9 +90,6 @@ type ConstraintError struct {
 	// Bound is the figure that the count was held to: the MinLength, the MaxLength or the Length,
 	// in octets. It is the option's and nothing of the text.
 	Bound int64
-
-	// write is whether the octets refused are a write's, which only the message states.
-	write bool
 }
 
 // A ParserError is a refusal of the library's own, of a read or a write: a [*SyntaxError] or a
@@ -107,10 +104,9 @@ type ParserError interface {
 func (*SyntaxError) parserError()     {}
 func (*ConstraintError) parserError() {}
 
-// Error names the option and the number that breaks it.
+// Error names the option and the number that breaks it. A read and a write have the one message,
+// 1.0.0's: the text a write would write holds the octets it was given. So an error a caller makes
+// with these fields is the library's own, equal to it field for field and in its message.
 func (e *ConstraintError) Error() string {
-	if e.write {
-		return fmt.Sprintf("octets: %d octets to write, which %s refuses", e.Count, e.Constraint)
-	}
 	return fmt.Sprintf("octets: the text holds %d octets, which %s refuses", e.Count, e.Constraint)
 }

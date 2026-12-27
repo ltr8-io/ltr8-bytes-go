@@ -310,7 +310,7 @@ func TestTheKindOfEachName(t *testing.T) {
 			[]field{{"length", reflect.TypeFor[int]()}}},
 		{reflect.TypeFor[octets.ConstraintError](), []field{
 			{"Constraint", reflect.TypeFor[octets.Constraint]()}, {"Count", reflect.TypeFor[int64]()},
-			{"Bound", reflect.TypeFor[int64]()}}, []field{{"write", reflect.TypeFor[bool]()}}},
+			{"Bound", reflect.TypeFor[int64]()}}, nil},
 		{reflect.TypeFor[octets.Options](), []field{
 			{"Encoding", reflect.TypeFor[octets.Encoding]()}, {"MinLength", reflect.TypeFor[*int64]()},
 			{"MaxLength", reflect.TypeFor[*int64]()}, {"Length", reflect.TypeFor[*int64]()},

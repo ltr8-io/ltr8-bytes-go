@@ -54,8 +54,9 @@ func recording(t *testing.T, o octets.Options) (*octets.Format, *handed) {
 
 // A caller's refusal is handed what the shape says, and its error is what the read or the write
 // returns, unwrapped: a read's the text given and its range, an index from the text's start, and
-// the length's count and bound; a write's the text it would write, never the octets, and no text
-// for a length. A read refused for its length names no place, and its index is -1 in every form.
+// the length's count and bound, and a read of octets the array up to the range's end; a write's
+// the text it would write, never the octets, and no text for a length. A read refused for its
+// length names no place, and its index is -1 in every form.
 func TestACallersRefusalIsHandedWhatItSays(t *testing.T) {
 	f, h := recording(t, octets.Options{MinLength: new(int64(1)), MaxLength: new(int64(6))})
 	g, k := recording(t, octets.Options{Encoding: octets.Base64URL, AllowMissingPadding: true, MaxLength: new(int64(3))})
@@ -75,24 +76,26 @@ func TestACallersRefusalIsHandedWhatItSays(t *testing.T) {
 		{"ParseRange, a length", func() error { _, err := f.ParseRange("x:Zm9vY;", 2, 7); return err }, h,
 			`read Syntax "x:Zm9vY;" 2 7 base64 LENGTH -1`},
 		{"ParseBytes", func() error { _, err := f.ParseBytes([]byte("x:Zm9v$mFy;"), 2, 10); return err }, h,
-			`read Syntax "x:Zm9v$mFy;" 2 10 base64 CHARACTER 6`},
+			`read Syntax "x:Zm9v$mFy" 2 10 base64 CHARACTER 6`},
+		{"ParseBytes, a maximum", func() error { _, err := f.ParseBytes([]byte("Zm9vYmFyYg==!!"), 0, 12); return err }, h,
+			`read Length "Zm9vYmFyYg==" 0 12 base64 MaxLength 7 6`},
 		{"ParseRange, a minimum", func() error { _, err := f.ParseRange("x:;", 2, 2); return err }, h,
 			`read Length "x:;" 2 2 base64 MinLength 0 1`},
 		{"ParseString, a maximum", func() error { _, err := f.ParseString("Zm9vYmFyYg=="); return err }, h,
 			`read Length "Zm9vYmFyYg==" 0 12 base64 MaxLength 7 6`},
-		{"ParseStringBytes", func() error { _, err := f.ParseStringBytes([]byte("Zm9vYm=yYg=="), 4, 12); return err }, h,
+		{"ParseStringBytes", func() error { _, err := f.ParseStringBytes([]byte("Zm9vYm=yYg==;;"), 4, 12); return err }, h,
 			`read Syntax "Zm9vYm=yYg==" 4 12 base64 PADDING 6`},
 		{"ParseInto", func() error { _, err := f.ParseInto(nil, "Zm=v"); return err }, h,
 			`read Syntax "Zm=v" 0 4 base64 PADDING 2`},
 		{"ParseIntoRange", func() error { _, err := f.ParseIntoRange(nil, "..Zm=v", 2, 6); return err }, h,
 			`read Syntax "..Zm=v" 2 6 base64 PADDING 4`},
-		{"ParseIntoBytes", func() error { _, err := f.ParseIntoBytes(nil, []byte("..Zm=v"), 2, 6); return err }, h,
+		{"ParseIntoBytes", func() error { _, err := f.ParseIntoBytes(nil, []byte("..Zm=v.."), 2, 6); return err }, h,
 			`read Syntax "..Zm=v" 2 6 base64 PADDING 4`},
 		{"ParseValue", func() error { _, err := octets.ParseValue(f, "Zg==Zg==", hexed); return err }, h,
 			`read Syntax "Zg==Zg==" 0 8 base64 TRAILING 4`},
 		{"ParseValueRange", func() error { _, err := octets.ParseValueRange(f, "-Zg==Zg==", 1, 9, hexed); return err }, h,
 			`read Syntax "-Zg==Zg==" 1 9 base64 TRAILING 5`},
-		{"ParseValueBytes", func() error { _, err := octets.ParseValueBytes(f, []byte("-Zg=A"), 1, 5, hexed); return err }, h,
+		{"ParseValueBytes", func() error { _, err := octets.ParseValueBytes(f, []byte("-Zg=A-"), 1, 5, hexed); return err }, h,
 			`read Syntax "-Zg=A" 1 5 base64 PADDING 3`},
 		{"Parse of a short quantum", func() error { _, err := g.Parse("Zm9vYg"); return err }, k,
 			`read Length "Zm9vYg" 0 6 base64url MaxLength 4 3`},
@@ -229,6 +232,7 @@ func TestTheAccessorsMakeTheFormatAgain(t *testing.T) {
 		{}, {Encoding: octets.Base32}, {MinLength: new(int64(3))}, {MaxLength: new(int64(5))},
 		{Encoding: octets.Base64URL, AllowMissingPadding: true, MinLength: new(int64(2)), MaxLength: new(int64(9))},
 		{Encoding: octets.Base16, Length: new(int64(4))}, {AllowMissingPadding: true, Length: new(int64(3))},
+		{Length: new(int64(0))}, {Encoding: octets.Base32, Length: new(int64(0)), MaxLength: new(int64(0))},
 	} {
 		f, err := octets.NewFormat(o)
 		if err != nil {
@@ -266,6 +270,12 @@ func TestTheAccessorsMakeTheFormatAgain(t *testing.T) {
 			t.Errorf("the standard format of %v: %v %d %d %d %v %v", want, f.Encoding(), f.MinLength(), f.MaxLength(),
 				length, set, f.AllowMissingPadding())
 		}
+	}
+	// An exact Length of 0 is set, and is no Length unset.
+	if f, err := octets.NewFormat(octets.Options{Length: new(int64(0))}); err != nil {
+		t.Fatal(err)
+	} else if length, set := f.Length(); length != 0 || !set {
+		t.Errorf("a Length of 0: %d, %v", length, set)
 	}
 	// A Length set and a MaxLength not is a maximum of 128 MiB, which the accessor answers:
 	// ltr8-io/ltr8-bytes#58.
@@ -358,26 +368,26 @@ func TestTheWriteRule(t *testing.T) {
 	}
 }
 
-// The library's refusal of a write names the octets to write, and a refusal of a text's write
-// is the read's.
-func TestAWritesRefusalSaysItIsAWrite(t *testing.T) {
+// The library's refusal of a write is the read's, in its fields and its one message, so the error
+// a caller makes of the same fields, as the README tells a WriteRefusal to, equals the library's.
+func TestAWritesRefusalIsTheReads(t *testing.T) {
 	f, err := octets.NewFormat(octets.Options{Encoding: octets.Base16, MinLength: new(int64(2))})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.Append(nil, []byte{1})
-	refused, ok := err.(*octets.ConstraintError)
-	if !ok {
-		t.Fatalf("%#v", err)
-	}
-	if err.Error() != "octets: 1 octets to write, which MinLength refuses" {
-		t.Errorf("%q", err)
-	}
-	if refused.Constraint != octets.ConstraintMinLength || refused.Count != 1 || refused.Bound != 2 {
-		t.Errorf("%+v", refused)
-	}
-	if _, err := f.AppendString(nil, "01"); err == nil || err.Error() != "octets: the text holds 1 octets, which MinLength refuses" {
-		t.Errorf("%v", err)
+	const message = "octets: the text holds 1 octets, which MinLength refuses"
+	want := octets.ConstraintError{Constraint: octets.ConstraintMinLength, Count: 1, Bound: 2}
+	_, wrote := f.Append(nil, []byte{1})
+	_, wroteText := f.AppendString(nil, "01")
+	_, read := f.Parse("01")
+	for name, err := range map[string]error{"Append": wrote, "AppendString": wroteText, "Parse": read} {
+		refused, ok := err.(*octets.ConstraintError)
+		if !ok {
+			t.Fatalf("%s: %#v", name, err)
+		}
+		if *refused != want || err.Error() != message || want.Error() != message {
+			t.Errorf("%s: %+v, %q", name, *refused, err)
+		}
 	}
 }
 
@@ -508,21 +518,80 @@ func TestTheValueFunction(t *testing.T) {
 // A refusal of a read of a range counts its index from the start of the text given, and a range
 // out of the text panics as slicing does.
 func TestARangeOutOfTheTextPanics(t *testing.T) {
-	for name, read := range map[string]func(){
-		"ParseRange past the end": func() { _, _ = octets.Standard.ParseRange("Zm9v", 0, 5) },
-		"ParseBytes backwards":    func() { _, _ = octets.Standard.ParseBytes([]byte("Zm9v"), 3, 2) },
-		"ValidRange below 0":      func() { octets.Standard.ValidRange("Zm9v", -1, 2) },
-		"CountRange past the end": func() { octets.Standard.CountRange("Zm9v", 5, 5) },
-		"TryParseIntoRange":       func() { octets.Standard.TryParseIntoRange(nil, "Zm9v", 2, 9) },
+	for name, tc := range map[string]struct {
+		read func()
+		want string
+	}{
+		"ParseRange past the end": {func() { _, _ = octets.Standard.ParseRange("Zm9v", 0, 5) }, "[0, 5) is out of range of a text of 4"},
+		"ParseBytes backwards":    {func() { _, _ = octets.Standard.ParseBytes([]byte("Zm9v"), 3, 2) }, "[3, 2) is out of range of a text of 4"},
+		"ValidRange below 0":      {func() { octets.Standard.ValidRange("Zm9v", -1, 2) }, "[-1, 2) is out of range of a text of 4"},
+		"CountRange past the end": {func() { octets.Standard.CountRange("Zm9v", 5, 5) }, "[5, 5) is out of range of a text of 4"},
+		"TryParseIntoRange":       {func() { octets.Standard.TryParseIntoRange(nil, "Zm9v", 2, 9) }, "[2, 9) is out of range of a text of 4"},
 	} {
 		func() {
 			defer func() {
-				if got := recover(); got == nil || !strings.Contains(fmt.Sprint(got), "out of range") {
+				if got := recover(); fmt.Sprint(got) != "octets: the range "+tc.want+" bytes" {
 					t.Errorf("%s: %v", name, got)
 				}
 			}()
-			read()
+			tc.read()
 		}()
+	}
+}
+
+// Every read of octets is held to the array's length, and not to its capacity, which a slice
+// expression alone would allow: a range past len(text) panics, with the library's message, before
+// any octet is read, also where the octets past the length are of the encoding, as a pooled
+// buffer's stale tail is, and also where a caller's refusal would be called.
+func TestARangePastTheLengthOfAnArrayPanics(t *testing.T) {
+	calling, err := octets.NewFormat(octets.Options{ReadRefusal: &handed{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tail := range []string{"SECR", "SE!!", "S=", ""} {
+		backing := make([]byte, 4, 16)
+		copy(backing, "TWFu")
+		copy(backing[4:16], tail)
+		for _, to := range []int{5, 8, 16} {
+			want := fmt.Sprintf("octets: the range [0, %d) is out of range of a text of 4 bytes", to)
+			for _, f := range []*octets.Format{octets.Standard, calling} {
+				dst := make([]byte, 16)
+				for name, read := range map[string]func(){
+					"ParseBytes":          func() { _, _ = f.ParseBytes(backing, 0, to) },
+					"TryParseBytes":       func() { _, _ = f.TryParseBytes(backing, 0, to) },
+					"ParseStringBytes":    func() { _, _ = f.ParseStringBytes(backing, 0, to) },
+					"TryParseStringBytes": func() { _, _ = f.TryParseStringBytes(backing, 0, to) },
+					"ValidBytes":          func() { f.ValidBytes(backing, 0, to) },
+					"ParseIntoBytes":      func() { _, _ = f.ParseIntoBytes(dst, backing, 0, to) },
+					"TryParseIntoBytes":   func() { _, _ = f.TryParseIntoBytes(dst, backing, 0, to) },
+					"CountBytes":          func() { f.CountBytes(backing, 0, to) },
+					"ParseValueBytes": func() {
+						_, _ = octets.ParseValueBytes(f, backing, 0, to, func(o []byte) int { return len(o) })
+					},
+					"TryParseValueBytes": func() {
+						_, _ = octets.TryParseValueBytes(f, backing, 0, to, func(o []byte) int { return len(o) })
+					},
+				} {
+					func() {
+						defer func() {
+							if got := recover(); fmt.Sprint(got) != want {
+								t.Errorf("%s of %q past its length to %d: %v", name, tail, to, got)
+							}
+						}()
+						read()
+						t.Errorf("%s of %q past its length to %d answered", name, tail, to)
+					}()
+				}
+				if !bytes.Equal(dst, make([]byte, 16)) {
+					t.Errorf("a read past the length wrote %q", dst)
+				}
+			}
+		}
+	}
+	// The range that ends at the length is read.
+	backing := []byte("TWFuSECRET!!")[:4]
+	if got, err := octets.Standard.ParseBytes(backing, 0, 4); err != nil || string(got) != "Man" {
+		t.Errorf("%q, %v", got, err)
 	}
 }
 

@@ -699,7 +699,7 @@ func TestErrorsHoldNoText(t *testing.T) {
 		}
 		wantExported, wantFields := 2, 3
 		if typ == reflect.TypeFor[octets.ConstraintError]() {
-			wantExported, wantFields = 3, 4
+			wantExported, wantFields = 3, 3
 		}
 		if exported != wantExported || typ.NumField() != wantFields {
 			t.Errorf("%v has %d fields, %d exported", typ, typ.NumField(), exported)

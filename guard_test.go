@@ -138,15 +138,18 @@ func TestNoTextThatTheOptionsRefuseIsReadByValid(t *testing.T) {
 }
 
 // sameText is a read refusal that keeps where the text it is handed lies.
-type sameText struct{ data *byte }
+type sameText struct {
+	data *byte
+	text string
+}
 
 func (s *sameText) Syntax(text string, _, _ int, _ *Format, _ Reason, _ int) error {
-	s.data = unsafe.StringData(text)
+	s.data, s.text = unsafe.StringData(text), text
 	return errSame
 }
 
 func (s *sameText) Length(text string, _, _ int, _ *Format, _ Constraint, _, _ int64) error {
-	s.data = unsafe.StringData(text)
+	s.data, s.text = unsafe.StringData(text), text
 	return errSame
 }
 
@@ -168,7 +171,7 @@ var errSame = errSameText("refused")
 
 // A caller's refusal is handed the very string that the read or the write was given, and not a
 // copy, of a refusal for the form and for the options alike; a read of a []byte hands a string of
-// the whole array, made for the call.
+// the array up to the range's end, made for the call, and not the octets past it.
 func TestARefusalIsHandedTheVeryText(t *testing.T) {
 	read, write := &sameText{}, &sameWrite{}
 	f, err := NewFormat(Options{MaxLength: new(int64(3)), ReadRefusal: read, WriteRefusal: write})
@@ -192,10 +195,11 @@ func TestARefusalIsHandedTheVeryText(t *testing.T) {
 			}
 		}
 		array := []byte(text)
-		read.data = nil
+		read.data, read.text = nil, ""
 		if _, err := f.ParseBytes(array, 2, len(array)-1); err != errSame || read.data == nil ||
-			unsafe.String(read.data, len(array)) != text || read.data == &array[0] {
-			t.Errorf("ParseBytes of %q: %v, handed no copy of the whole array", text, err)
+			read.text != text[:len(text)-1] || read.data == &array[0] {
+			t.Errorf("ParseBytes of %q: %v, handed %q, and not a copy of the array to the range's end",
+				text, err, read.text)
 		}
 	}
 	// A string made at run time, which no constant shares.

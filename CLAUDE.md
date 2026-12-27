@@ -185,10 +185,12 @@ Each is easy to break silently; the test that holds it is named.
   panics (`TestARefusalThatAnswersNilPanics`).
 - **The write rule**: what a format writes its read reads back as the same octets, a write is held
   to the lengths as a read is, and a text is written where it is read and refused alike; a refused
-  write leaves the destination as it was (`TestTheWriteRule`, `TestAWritesRefusalSaysItIsAWrite`).
+  write leaves the destination as it was (`TestTheWriteRule`, `TestAWritesRefusalIsTheReads`).
 - **A read into the caller's array writes nothing of a text refused, and panics before writing for
   an array too short** (`TestAReadIntoTheCallersArray`). `Count` answers the octets of every text
-  read (`TestCount`). A range out of the text panics (`TestARangeOutOfTheTextPanics`).
+  read (`TestCount`). A range out of the text panics with the library's message before any octet
+  is read, and a range of octets past `len` and within `cap` among it
+  (`TestARangeOutOfTheTextPanics`, `TestARangePastTheLengthOfAnArrayPanics`).
 - **One read and one write of each shape**, so that a caller binds by signature
   (`tie/tie_test.go`).
 - **A text that the options admit is not read for them, beyond its length and its last six bytes**,
