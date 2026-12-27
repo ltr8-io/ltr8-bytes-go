@@ -62,7 +62,7 @@ func TestNoTextThatTheLimitsAdmitIsReadForThem(t *testing.T) {
 			"both":               {least, most, -1},
 		} {
 			var constraint Constraint
-			if readsOf(func() { _, _, constraint = s.judgeText(text, l) }) {
+			if readsOf(func() { _, _, constraint = judgeText(s, text, l) }) {
 				t.Errorf("%v, %s: the text was read", encoding, name)
 			}
 			if constraint != "" {
@@ -75,7 +75,7 @@ func TestNoTextThatTheLimitsAdmitIsReadForThem(t *testing.T) {
 			"a maximum just below": {0, most - 1, -1},
 			"an exact number":      {0, defaultMaxLength, most},
 		} {
-			if !readsOf(func() { s.judgeText(text, l) }) {
+			if !readsOf(func() { judgeText(s, text, l) }) {
 				t.Errorf("%v, %s: the text was not read, and its number is not known", encoding, name)
 			}
 		}
@@ -126,13 +126,81 @@ func TestNoTextThatTheOptionsRefuseIsReadByValid(t *testing.T) {
 			"within the default, which scans": {within, defaultLimits, true, true},
 		} {
 			text := guardedText(t, tc.n)
-			var valid bool
-			if got := readsOf(func() { valid = s.valid(text, tc.l) }); got != tc.reads {
+			var ok bool
+			if got := readsOf(func() { ok = valid(s, text, tc.l, false) }); got != tc.reads {
 				t.Errorf("%v, %s: read is %v, want %v", encoding, name, got, tc.reads)
 			}
-			if !tc.reads && valid != tc.valid {
-				t.Errorf("%v, %s: valid is %v", encoding, name, valid)
+			if !tc.reads && ok != tc.valid {
+				t.Errorf("%v, %s: valid is %v", encoding, name, ok)
 			}
 		}
+	}
+}
+
+// sameText is a read refusal that keeps where the text it is handed lies.
+type sameText struct{ data *byte }
+
+func (s *sameText) Syntax(text string, _, _ int, _ *Format, _ Reason, _ int) error {
+	s.data = unsafe.StringData(text)
+	return errSame
+}
+
+func (s *sameText) Length(text string, _, _ int, _ *Format, _ Constraint, _, _ int64) error {
+	s.data = unsafe.StringData(text)
+	return errSame
+}
+
+// sameWrite is a write refusal that keeps where the text it is handed lies.
+type sameWrite struct{ data *byte }
+
+func (s *sameWrite) Syntax(text string, _ *Format, _ Reason, _ int) error {
+	s.data = unsafe.StringData(text)
+	return errSame
+}
+
+func (s *sameWrite) Length(*Format, Constraint, int64, int64) error { return errSame }
+
+type errSameText string
+
+func (e errSameText) Error() string { return string(e) }
+
+var errSame = errSameText("refused")
+
+// A caller's refusal is handed the very string that the read or the write was given, and not a
+// copy, of a refusal for the form and for the options alike; a read of a []byte hands a string of
+// the whole array, made for the call.
+func TestARefusalIsHandedTheVeryText(t *testing.T) {
+	read, write := &sameText{}, &sameWrite{}
+	f, err := NewFormat(Options{MaxLength: new(int64(3)), ReadRefusal: read, WriteRefusal: write})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"x:Zm9v$mFy;", "x:Zm9vYmFy;", "x:Zm9;"} {
+		for name, call := range map[string]func() error{
+			"Parse":            func() error { _, err := f.Parse(text); return err },
+			"ParseRange":       func() error { _, err := f.ParseRange(text, 2, len(text)-1); return err },
+			"ParseStringRange": func() error { _, err := f.ParseStringRange(text, 2, len(text)-1); return err },
+			"ParseIntoRange":   func() error { _, err := f.ParseIntoRange(nil, text, 2, len(text)-1); return err },
+			"ParseValueRange": func() error {
+				_, err := ParseValueRange(f, text, 2, len(text)-1, func(o []byte) int { return len(o) })
+				return err
+			},
+		} {
+			read.data = nil
+			if err := call(); err != errSame || read.data != unsafe.StringData(text) {
+				t.Errorf("%s of %q: %v, handed another string", name, text, err)
+			}
+		}
+		array := []byte(text)
+		read.data = nil
+		if _, err := f.ParseBytes(array, 2, len(array)-1); err != errSame || read.data == nil ||
+			unsafe.String(read.data, len(array)) != text || read.data == &array[0] {
+			t.Errorf("ParseBytes of %q: %v, handed no copy of the whole array", text, err)
+		}
+	}
+	// A string made at run time, which no constant shares.
+	written := strings.Repeat("Zm9$", 1)
+	if _, err := f.AppendString(nil, written); err != errSame || write.data != unsafe.StringData(written) {
+		t.Errorf("AppendString of %q: %v, handed another string", written, err)
 	}
 }

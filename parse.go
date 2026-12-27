@@ -2,6 +2,26 @@ package octets
 
 import units "ltr8.io/unicode-units"
 
+// A text is what a read judges: a string, or the octets of a read of a []byte, which are judged
+// where they are and never copied to a string to be judged.
+type text interface{ string | []byte }
+
+// codePoints counts a text as its length is judged, each maximal subpart of ill-formed UTF-8 one.
+func codePoints[T text](t T) int {
+	if s, ok := any(t).(string); ok {
+		return units.CodePointsInString(s)
+	}
+	return units.CodePoints(any(t).([]byte))
+}
+
+// stringOf answers a text as a string: a string as it is, and the octets copied once.
+func stringOf[T text](t T) string {
+	if s, ok := any(t).(string); ok {
+		return s
+	}
+	return string(any(t).([]byte))
+}
+
 // A spec is what the reads need of one encoding.
 type spec struct {
 	quantum int  // The characters in a quantum.
@@ -36,7 +56,7 @@ func makeSpec(quantum int, width uint, maxPad int, alphabet string) spec {
 
 // padding answers how many "=" end text, up to the most that the encoding's padding may be. It
 // reads those bytes alone: "=" is ASCII, so each is a code point of its own.
-func (s *spec) padding(text string) int {
+func padding[T text](s *spec, text T) int {
 	pad := 0
 	for pad < s.maxPad && pad < len(text) && text[len(text)-1-pad] == '=' {
 		pad++
@@ -46,9 +66,20 @@ func (s *spec) padding(text string) int {
 
 // octetsOf answers the octets that characters code points stand for, pad of them "=" that end the
 // text: the rest at the bits of a character, whole octets. A text that is of no encoding has a
-// number too, which is the one that the options judge it by.
+// number too, which is the one that the options judge it by. A last quantum short of its padding,
+// which AllowMissingPadding reads, has the same number as the quantum padded.
 func (s *spec) octetsOf(characters, pad int) int {
 	return int(uint64(characters-pad) * uint64(s.bits) / 8)
+}
+
+// lengthRefuses says whether a length of n characters refuses a text before any character of it is
+// judged. Under AllowMissingPadding, which base64 and base64url alone take, a last quantum may be
+// short of its padding, so only a text of 4n + 1 characters is refused, and that only where it
+// does not end in "=", since a quantum of one character holds no octet: one that ends in "=" is
+// refused by the scan, at that "=". The last byte tells, since a "=" is never a byte of a
+// character beyond ASCII.
+func lengthRefuses[T text](s *spec, n int, text T, missing bool) bool {
+	return n%s.quantum != 0 && (!missing || n%4 == 1 && (len(text) == 0 || text[len(text)-1] != '='))
 }
 
 // judgeText judges text by the limits, from the number of octets that its code points stand for,
@@ -57,39 +88,40 @@ func (s *spec) octetsOf(characters, pad int) int {
 // both ends alike the text is not read: that is every text that they admit, but one near a limit.
 // Its code points are then not counted, and are -1. A text that a limit refuses is counted once,
 // since the refusal states the number, and one that falls between is counted to settle it.
-func (s *spec) judgeText(text string, l limits) (count, characters int, constraint Constraint) {
-	pad := s.padding(text)
+func judgeText[T text](s *spec, text T, l limits) (count, characters int, constraint Constraint) {
+	pad := padding(s, text)
 	most := s.octetsOf(len(text), pad)
 	least := s.octetsOf(pad+(len(text)-pad+3)/4, pad)
 	if first, last := l.judge(least), l.judge(most); first == "" && last == "" {
 		return most, -1, ""
 	}
-	characters = units.CodePointsInString(text)
+	characters = codePoints(text)
 	count = s.octetsOf(characters, pad)
 	return count, characters, l.judge(count)
 }
 
 // scanText finds the first fault of a text, by the encoding's own scan. It is a switch and not a
 // function held by the spec, since a call through a field makes the text escape to the heap.
-func (s *spec) scanText(text string) (Reason, int) {
+func scanText[T text](s *spec, text T) (Reason, int) {
 	switch s.bits {
 	case 6:
-		return s.scan64(text)
+		return scan64(s, text)
 	case 5:
-		return s.scan32(text)
+		return scan32(s, text)
 	}
-	return s.scan16(text)
+	return scan16(s, text)
 }
 
-// decodeText writes the octets of a text that scanText passed.
-func (s *spec) decodeText(dst []byte, text string) {
+// decodeText writes the octets of a text that scanText passed into dst, which holds exactly their
+// number.
+func decodeText[T text](s *spec, dst []byte, text T) {
 	switch s.bits {
 	case 6:
-		s.decode64(dst, text)
+		decode64(s, dst, text)
 	case 5:
-		s.decode32(dst, text)
+		decode32(s, dst, text)
 	default:
-		s.decode16(dst, text)
+		decode16(s, dst, text)
 	}
 }
 
@@ -99,57 +131,68 @@ func (s *spec) decodeText(dst []byte, text string) {
 // characters, so a fault that the scan finds is held to the length too. The code points are those
 // that judgeText counted, or -1 where it did not: they are counted here, once, where they are
 // needed.
-func (s *spec) refusal(text string, characters int) (Reason, int, int) {
+func refusal[T text](s *spec, text T, characters int, missing bool) (Reason, int, int) {
 	counted := func() int {
 		if characters < 0 {
-			characters = units.CodePointsInString(text)
+			characters = codePoints(text)
 		}
 		return characters
 	}
-	if len(text)%s.quantum == 0 {
-		reason, index := s.scanText(text)
-		if reason == "" || counted()%s.quantum == 0 {
+	if !lengthRefuses(s, len(text), text, missing) {
+		reason, index := scanText(s, text)
+		if reason == "" || !lengthRefuses(s, counted(), text, missing) {
 			return reason, index, 0
 		}
 		return ReasonLength, -1, characters
 	}
-	if counted()%s.quantum != 0 {
+	if lengthRefuses(s, counted(), text, missing) {
 		return ReasonLength, -1, characters
 	}
-	reason, index := s.scanText(text)
+	reason, index := scanText(s, text)
 	return reason, index, 0
 }
 
-// scan64 finds the first fault of a text of base64 or base64url, judged from the left, of a length
-// that is whole in characters. Its bytes before the fault are ASCII, so a quantum is 4 bytes.
-func (s *spec) scan64(text string) (Reason, int) {
+// scan64 finds the first fault of a text of base64 or base64url, judged from the left. Its bytes
+// before the fault are ASCII, so a quantum is 4 bytes. A text whose length is no whole number of
+// quanta reaches it where AllowMissingPadding admits the length, or where a character beyond ASCII
+// ends the scan before the last quantum.
+func scan64[T text](s *spec, text T) (Reason, int) {
 	t := &s.table
 	n := len(text)
 	for i := 0; i < n; i += 4 {
-		// A text of whole characters may have fewer than 4 bytes left, which are a character's.
+		// A text may have fewer than 4 bytes left: a character's, or a quantum short of its
+		// padding.
 		if i+4 <= n {
 			q := text[i : i+4]
 			if t[q[0]]|t[q[1]]|t[q[2]]|t[q[3]] < 0x80 {
 				continue
 			}
 		}
-		return s.scan64Quantum(text, i)
+		return scan64Quantum(s, text, i)
 	}
 	return "", 0
 }
 
 // scan64Quantum judges the quantum at i, which holds a byte that is not a character of the
-// alphabet, and the text after it where it is the last.
-func (s *spec) scan64Quantum(text string, i int) (Reason, int) {
-	for j := range 4 {
+// alphabet or is the last and short, and the text after it where it is the last.
+func scan64Quantum[T text](s *spec, text T, i int) (Reason, int) {
+	n := len(text)
+	for j := 0; j < 4 && i+j < n; j++ {
 		c := text[i+j]
 		if c == '=' {
-			// A pad follows two or three characters, and a third follows the second.
-			if j < 2 || j == 2 && text[i+3] != '=' {
+			// A pad follows two or three characters, and after two it is followed by a second, or,
+			// short of its padding, ends the text.
+			end := i + j + 1
+			switch {
+			case j < 2:
 				return ReasonPadding, i + j
+			case j == 2 && end < n && text[end] != '=':
+				return ReasonPadding, i + j
+			case j == 2 && end < n:
+				end++
 			}
-			if i+4 < len(text) {
-				return ReasonTrailing, i + 4
+			if end < n {
+				return ReasonTrailing, end
 			}
 			return "", 0
 		}
@@ -157,12 +200,12 @@ func (s *spec) scan64Quantum(text string, i int) (Reason, int) {
 			return ReasonCharacter, i + j
 		}
 	}
-	return "", 0 // Not reached: the quantum was held to have a byte that is none.
+	return "", 0 // A last quantum of two or three characters, short of its padding.
 }
 
 // scan32 finds the first fault of a text of base32: the run of "=" that ends it first, and then
 // each character from the left.
-func (s *spec) scan32(text string) (Reason, int) {
+func scan32[T text](s *spec, text T) (Reason, int) {
 	n := len(text)
 	run := 0
 	for run < n && text[n-1-run] == '=' {
@@ -181,7 +224,7 @@ func (s *spec) scan32(text string) (Reason, int) {
 	return "", 0
 }
 
-func (s *spec) scan16(text string) (Reason, int) {
+func scan16[T text](s *spec, text T) (Reason, int) {
 	for i := range len(text) {
 		if s.table[text[i]] == none {
 			return ReasonCharacter, i
@@ -192,34 +235,47 @@ func (s *spec) scan16(text string) (Reason, int) {
 
 // valid reports whether text is read under the limits. A text that the scan accepts is ASCII, and
 // its code points are its bytes, so the limits are judged from its size alone and the scan is made
-// only for a text that they admit: a text that a limit refuses, or whose size is no whole number of
-// quanta, is refused unread.
-func (s *spec) valid(text string, l limits) bool {
-	if len(text)%s.quantum != 0 || l.judge(s.octetsOf(len(text), s.padding(text))) != "" {
+// only for a text that they admit: a text that a limit refuses, or whose size the length refuses,
+// is refused unread.
+func valid[T text](s *spec, text T, l limits, missing bool) bool {
+	if lengthRefuses(s, len(text), text, missing) || l.judge(s.octetsOf(len(text), padding(s, text))) != "" {
 		return false
 	}
-	reason, _ := s.scanText(text)
+	reason, _ := scanText(s, text)
 	return reason == ""
 }
 
-// read reads text under the limits. The limits are judged first, from the text's size, and the text
-// is scanned whole before the octets are made, so a refusal allocates its error alone.
-func (s *spec) read(text string, l limits) ([]byte, error) {
-	count, characters, constraint := s.judgeText(text, l)
-	if constraint != "" {
-		return nil, &ConstraintError{Constraint: constraint, Count: count, Bound: l.bound(constraint)}
+// count answers the octets that a text holds if it is of the encoding, from its length in bytes and
+// its padding, unread, and false where those refuse it.
+func count[T text](s *spec, text T, missing bool) (int, bool) {
+	n := len(text)
+	if n%s.quantum != 0 {
+		if !missing {
+			return 0, false
+		}
+		characters := n - padding(s, text)
+		if characters%4 == 1 {
+			return 0, false
+		}
+		return s.octetsOf(characters, 0), true
 	}
-	if reason, index, length := s.refusal(text, characters); reason != "" {
-		return nil, &SyntaxError{Reason: reason, Index: index, length: length}
+	if s.bits == 5 {
+		run := 0
+		for run < n && text[n-1-run] == '=' {
+			run++
+		}
+		shortfall := [...]int{0, 1, -1, 2, 3, -1, 4}
+		if run >= len(shortfall) || shortfall[run] < 0 {
+			return 0, false
+		}
+		return n/8*5 - shortfall[run], true
 	}
-	octets := make([]byte, count)
-	s.decodeText(octets, text)
-	return octets, nil
+	return s.octetsOf(n, padding(s, text)), true
 }
 
 // decode64 writes the octets of a text that scan64 passed. Bits beyond the last octet are not
 // read.
-func (s *spec) decode64(dst []byte, text string) {
+func decode64[T text](s *spec, dst []byte, text T) {
 	t := &s.table
 	for len(text) > 0 && text[len(text)-1] == '=' {
 		text = text[:len(text)-1]
@@ -241,7 +297,7 @@ func (s *spec) decode64(dst []byte, text string) {
 }
 
 // decode32 writes the octets of a text that scan32 passed.
-func (s *spec) decode32(dst []byte, text string) {
+func decode32[T text](s *spec, dst []byte, text T) {
 	t := &s.table
 	for len(text) > 0 && text[len(text)-1] == '=' {
 		text = text[:len(text)-1]
@@ -249,8 +305,8 @@ func (s *spec) decode32(dst []byte, text string) {
 	o := 0
 	for ; len(text) >= 8; text = text[8:] {
 		var v uint64
-		for _, c := range []byte(text[:8]) {
-			v = v<<5 | uint64(t[c])
+		for k := range 8 {
+			v = v<<5 | uint64(t[text[k]])
 		}
 		d := dst[o : o+5 : o+5]
 		d[0], d[1], d[2], d[3], d[4] = byte(v>>32), byte(v>>24), byte(v>>16), byte(v>>8), byte(v)
@@ -271,7 +327,7 @@ func (s *spec) decode32(dst []byte, text string) {
 }
 
 // decode16 writes the octets of a text that scan16 passed.
-func (s *spec) decode16(dst []byte, text string) {
+func decode16[T text](s *spec, dst []byte, text T) {
 	t := &s.table
 	for i := range dst {
 		dst[i] = t[text[2*i]]<<4 | t[text[2*i+1]]

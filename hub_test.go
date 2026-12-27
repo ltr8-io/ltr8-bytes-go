@@ -1,6 +1,7 @@
 package octets_test
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,7 +25,7 @@ var encodings = map[string]octets.Encoding{
 
 func formatOf(reasons ...string) suiteFormat {
 	return suiteFormat{
-		options:     []string{"length", "min_length", "max_length"},
+		options:     []string{"length", "min_length", "max_length", "allow_missing_padding"},
 		reasons:     reasons,
 		constraints: []string{"min_length", "max_length", "length"},
 		defaults:    []string{"max_length"},
@@ -42,38 +42,38 @@ var formats = map[string]suiteFormat{
 // The cases of the suite at the commit that scripts/fetch-references.sh pins, by family and by
 // format, as the hub's README counts them. A moved pin changes them, and shows here what it brings.
 var wantCases = map[string]int{
-	"alphabets": 554, "beyond-ascii": 320, "choice-length-limit": 411, "choice-trailing-bits": 62,
-	"first-fault": 35, "host-decoders": 149, "lengths": 70, "module-tables": 48, "no-utf8": 555, "octets": 724,
-	"options": 226, "padding": 145, "rfc-vectors": 28, "sampled": 600,
+	"alphabets": 554, "beyond-ascii": 320, "choice-length-limit": 411, "choice-missing-padding": 927,
+	"choice-trailing-bits": 62, "first-fault": 35, "host-decoders": 149, "lengths": 70, "long-texts": 324,
+	"missing-padding": 896, "module-tables": 48, "no-utf8": 555, "octets": 724, "options": 226, "padding": 145,
+	"rfc-vectors": 28, "sampled": 600,
 }
 
-var wantFormats = map[string]int{"base64": 1156, "base64url": 893, "base32": 916, "base16": 962}
+var wantFormats = map[string]int{"base64": 2224, "base64url": 1961, "base32": 922, "base16": 967}
 
 const (
-	wantCasesTotal = 3927
+	wantCasesTotal = 6074
 	// wantLoneSurrogates is the cases of the one capability this port declares that it lacks: a Go
 	// string is bytes, and a lone surrogate has none. TestWhatLooksLikeALoneSurrogate asks them
 	// with the three bytes of U+FFFD, which count as a lone surrogate does, and the answers are
 	// theirs.
 	wantLoneSurrogates = 64
-	// wantNegative is the cases that state an option below 0, which this port's int holds, and
+	// wantNegative is the cases that state an option below 0, which this port's int64 holds, and
 	// refuses: the contract's twelve, run and not skipped.
 	wantNegative = 12
 	// wantOctets is the cases of the capability this port has: a case that holds octets, which
-	// the one read of a string serves, since a Go string holds any octets. They are run, and
-	// their number is asserted.
-	wantOctets = 555
+	// the reads of a []byte serve, and the reads of a string too, since a Go string holds any
+	// octets. They are run, and their number is asserted.
+	wantOctets = 755
+	// wantMissingPadding is the cases of the hub's own capability, which this port has: a case
+	// whose options name allow_missing_padding. They are run, and their number is asserted.
+	wantMissingPadding = 927
 )
 
-// The cases whose options an int of this platform cannot hold: the eight of 2^53 - 1 where an int
-// has 32 bits. Its type refuses them, as the contract says, and the case is run, not skipped.
-var wantUnholdable = map[int]int{64: 0, 32: 8}[strconv.IntSize]
-
 type result struct {
-	files, cases, run, skipped, passed, unholdable, negative, octets int
-	perFamily, perFormat                                             map[string]int
-	failures                                                         []string
-	faults                                                           []string
+	files, cases, run, skipped, passed, negative, octets, missing int
+	perFormat, perFamily                                          map[string]int
+	failures                                                      []string
+	faults                                                        []string
 }
 
 // judgeHub asks the library every case of the suite of the hub checked out at hub but those of a
@@ -100,15 +100,15 @@ func judgeHub(hub string, lone bool) (*result, error) {
 		if c.ofOctets {
 			res.octets++
 		}
+		if _, ok := c.options["allow_missing_padding"]; ok {
+			res.missing++
+		}
 		if c.loneSurrogate && !lone {
 			res.skipped++
 			continue
 		}
 		res.run++
-		unholdable, negative, err := ask(c)
-		if unholdable {
-			res.unholdable++
-		}
+		negative, err := ask(c)
 		if negative {
 			res.negative++
 		}
@@ -166,8 +166,8 @@ func countsFault(res *result) (problems []string) {
 	if res.run != wantCasesTotal-wantLoneSurrogates {
 		problems = append(problems, fmt.Sprintf("%d cases ran, want %d", res.run, wantCasesTotal-wantLoneSurrogates))
 	}
-	if res.unholdable != wantUnholdable {
-		problems = append(problems, fmt.Sprintf("%d cases of an option no int holds, want %d", res.unholdable, wantUnholdable))
+	if res.missing != wantMissingPadding {
+		problems = append(problems, fmt.Sprintf("%d cases of allow_missing_padding, want %d", res.missing, wantMissingPadding))
 	}
 	if res.octets != wantOctets {
 		problems = append(problems, fmt.Sprintf("%d cases of octets, want %d", res.octets, wantOctets))
@@ -199,7 +199,8 @@ func checkAgainstReadme(t *testing.T, readme string) {
 	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| ([0-9]+) \\|").FindAllStringSubmatch(readme, -1) {
 		capabilities[m[1]], _ = strconv.Atoi(m[2])
 	}
-	if want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates}; !maps.Equal(capabilities, want) {
+	if want := map[string]int{"octets": wantOctets, "lone_surrogates": wantLoneSurrogates,
+		"allow_missing_padding": wantMissingPadding}; !maps.Equal(capabilities, want) {
 		t.Errorf("the README's capabilities:\n got %v\nwant %v", capabilities, want)
 	}
 }
@@ -268,79 +269,51 @@ func TestAMissingSuiteFails(t *testing.T) {
 	}
 }
 
-// ask asks the library one case through every read it has. It says whether the case states an
-// option that an int of this platform cannot hold, which the type refuses, and whether it states
-// one below 0.
-func ask(c suiteCase) (unholdable, negative bool, err error) {
+// ask asks the library one case through every read and write it has, of the format of the case's
+// options, and of the standard format of the encoding too where the case sets none. It says whether
+// the case states an option below 0.
+func ask(c suiteCase) (negative bool, err error) {
 	encoding := encodings[c.format]
-	options, unholdable, negative, err := optionsOf(c)
+	options, negative, err := optionsOf(c)
 	if err != nil {
-		return false, false, err
+		return negative, err
 	}
+	options.Encoding = encoding
+	format, err := octets.NewFormat(options)
 	if c.refusesOption {
-		if unholdable {
-			return true, negative, nil
+		switch err.(type) {
+		case nil:
+			return negative, errors.New("the options make a format, and the case refuses them")
+		case *octets.SyntaxError, *octets.ConstraintError:
+			return negative, fmt.Errorf("the refusal of options is an error of a text: %w", err)
 		}
-		parser, err := octets.NewParser(encoding, options)
-		if err == nil {
-			return false, negative, errors.New("the options make a parser, and the case refuses them")
+		if format != nil {
+			return negative, errors.New("a format beside the refusal of options")
 		}
-		if _, ok := err.(*octets.SyntaxError); ok {
-			return false, negative, fmt.Errorf("the refusal of options is a SyntaxError: %w", err)
-		}
-		if _, ok := err.(*octets.ConstraintError); ok {
-			return false, negative, fmt.Errorf("the refusal of options is a ConstraintError: %w", err)
-		}
-		if !isZeroParser(parser) {
-			return false, negative, errors.New("a parser beside the refusal of options is not the zero one")
-		}
-		return false, negative, nil
+		return negative, nil
 	}
-	if unholdable {
-		return true, negative, errors.New("a case of an option no int holds does not refuse the options")
-	}
-	parser, err := octets.NewParser(encoding, options)
 	if err != nil {
-		return false, negative, fmt.Errorf("the options are refused: %w", err)
+		return negative, fmt.Errorf("the options are refused: %w", err)
 	}
-	type read struct {
-		by     string
-		octets []byte
-		err    error
-		valid  bool
-		asked  bool // Whether the read answers a boolean, and not an error.
+	asked := []*octets.Format{format}
+	if len(c.options) == 0 || string(c.options["allow_missing_padding"]) == "false" && len(c.options) == 1 {
+		asked = append(asked, standard(encoding))
 	}
-	var reads []read
-	add := func(by string, octets []byte, err error, valid bool) {
-		reads = append(reads, read{by + ".Parse", octets, err, false, false}, read{by + ".Valid", nil, nil, valid, true})
-	}
-	if len(c.options) == 0 {
-		octets, err := encoding.Parse(c.text)
-		add("the encoding", octets, err, encoding.Valid(c.text))
-	}
-	octets, err := parser.Parse(c.text)
-	add("the parser", octets, err, parser.Valid(c.text))
-
-	for _, r := range reads {
-		if r.asked {
-			if r.valid != (c.accepted != nil) {
-				return false, negative, fmt.Errorf("%s answers %v", r.by, r.valid)
+	for _, f := range asked {
+		if err := askFormat(c, f); err != nil {
+			name := "the format of the options"
+			if f == standard(encoding) {
+				name = "the standard format"
 			}
-			continue
-		}
-		if err := judge(c, encoding, parser, r.octets, r.err); err != nil {
-			return false, negative, fmt.Errorf("%s: %w", r.by, err)
+			return negative, fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	return false, negative, nil
+	return negative, nil
 }
 
-func isZeroParser(p octets.Parser) bool { return reflect.DeepEqual(p, octets.Parser{}) }
-
-// optionsOf reads a case's options. A number that an int cannot hold is not made, and the case is
-// then one whose parser cannot be asked for: the type refuses it.
-func optionsOf(c suiteCase) (options octets.ParserOptions, unholdable, negative bool, err error) {
-	for name, field := range map[string]**int{
+// optionsOf reads a case's options.
+func optionsOf(c suiteCase) (options octets.Options, negative bool, err error) {
+	for name, field := range map[string]**int64{
 		"min_length": &options.MinLength, "max_length": &options.MaxLength, "length": &options.Length,
 	} {
 		raw, ok := c.options[name]
@@ -349,53 +322,264 @@ func optionsOf(c suiteCase) (options octets.ParserOptions, unholdable, negative 
 		}
 		var n int64
 		if err := json.Unmarshal(raw, &n); err != nil {
-			return options, false, false, err
+			return options, false, err
 		}
 		negative = negative || n < 0
-		if int64(int(n)) != n {
-			unholdable = true
-			continue
-		}
-		*field = new(int(n))
+		*field = &n
 	}
-	return options, unholdable, negative, nil
+	if raw, ok := c.options["allow_missing_padding"]; ok {
+		if err := json.Unmarshal(raw, &options.AllowMissingPadding); err != nil {
+			return options, false, fmt.Errorf("allow_missing_padding: %w", err)
+		}
+	}
+	return options, negative, nil
 }
 
-func judge(c suiteCase, encoding octets.Encoding, parser octets.Parser, got []byte, err error) error {
+// pad is put about a text that a range is read of: bytes beyond ASCII, a character of no alphabet
+// and one of base64's, so that a read that strays from the range strays into a fault.
+const pad = "\u00e9~%A="
+
+// readsOf asks a format each read of a text, every spelling and every form of it, and answers what
+// each says as the octets, the error and the index by which the range was shifted. A quiet read's
+// false is errQuiet.
+func readsOf(f *octets.Format, text string) map[string]answer {
+	padded := pad + text + pad
+	from, to := len(pad), len(pad)+len(text)
+	array := []byte(padded)
+	hexed := func(o []byte) string { return hex.EncodeToString(o) }
+	quiet := func(o []byte, ok bool) ([]byte, error) {
+		if !ok {
+			return nil, errQuiet
+		}
+		return o, nil
+	}
+	quietString := func(s string, ok bool) ([]byte, error) {
+		if !ok {
+			return nil, errQuiet
+		}
+		return []byte(s), nil
+	}
+	asString := func(s string, err error) ([]byte, error) {
+		if err != nil {
+			return nil, err
+		}
+		return []byte(s), nil
+	}
+	ofValue := func(s string, err error) ([]byte, error) {
+		if err != nil {
+			return nil, err
+		}
+		return hex.DecodeString(s)
+	}
+	quietValue := func(s string, ok bool) ([]byte, error) {
+		if !ok {
+			return nil, errQuiet
+		}
+		return hex.DecodeString(s)
+	}
+	valid := func(ok bool) ([]byte, error) { return quiet(nil, ok) }
+	into := func(read func(dst []byte) (int, error)) ([]byte, error) {
+		// A refused read writes nothing and asks no room, so it is given none, and a read is given
+		// the room that Count says, in an array that is longer, which nothing past must touch.
+		n, counted := f.Count(text)
+		if !counted {
+			n = 0
+		}
+		dst := bytes.Repeat([]byte{0xa5}, n+3)
+		got, err := read(dst[:n])
+		if err != nil {
+			if !bytes.Equal(dst, bytes.Repeat([]byte{0xa5}, n+3)) {
+				return nil, errors.New("a refused read wrote into the destination")
+			}
+			return nil, err
+		}
+		if got != n || !bytes.Equal(dst[n:], []byte{0xa5, 0xa5, 0xa5}) {
+			return nil, fmt.Errorf("a read into the destination answers %d of the %d counted", got, n)
+		}
+		return dst[:n], nil
+	}
+	quietInto := func(read func(dst []byte) (int, bool)) ([]byte, error) {
+		return into(func(dst []byte) (int, error) {
+			n, ok := read(dst)
+			if !ok {
+				return 0, errQuiet
+			}
+			return n, nil
+		})
+	}
+	shift := len(pad)
+	return map[string]answer{
+		"Parse":               ans(f.Parse(text)),
+		"ParseRange":          ans(f.ParseRange(padded, from, to)).by(shift),
+		"ParseBytes":          ans(f.ParseBytes(array, from, to)).by(shift),
+		"TryParse":            ans(quiet(f.TryParse(text))),
+		"TryParseRange":       ans(quiet(f.TryParseRange(padded, from, to))),
+		"TryParseBytes":       ans(quiet(f.TryParseBytes(array, from, to))),
+		"ParseString":         ans(asString(f.ParseString(text))).asText(),
+		"ParseStringRange":    ans(asString(f.ParseStringRange(padded, from, to))).asText().by(shift),
+		"ParseStringBytes":    ans(asString(f.ParseStringBytes(array, from, to))).asText().by(shift),
+		"TryParseString":      ans(quietString(f.TryParseString(text))).asText(),
+		"TryParseStringRange": ans(quietString(f.TryParseStringRange(padded, from, to))).asText(),
+		"TryParseStringBytes": ans(quietString(f.TryParseStringBytes(array, from, to))).asText(),
+		"Valid":               ans(valid(f.Valid(text))).asCheck(),
+		"ValidRange":          ans(valid(f.ValidRange(padded, from, to))).asCheck(),
+		"ValidBytes":          ans(valid(f.ValidBytes(array, from, to))).asCheck(),
+		"WritableString":      ans(valid(f.WritableString(text))).asCheck(),
+		"ParseInto":           ans(into(func(dst []byte) (int, error) { return f.ParseInto(dst, text) })),
+		"ParseIntoRange": ans(into(func(dst []byte) (int, error) {
+			return f.ParseIntoRange(dst, padded, from, to)
+		})).by(shift),
+		"ParseIntoBytes": ans(into(func(dst []byte) (int, error) {
+			return f.ParseIntoBytes(dst, array, from, to)
+		})).by(shift),
+		"TryParseInto": ans(quietInto(func(dst []byte) (int, bool) { return f.TryParseInto(dst, text) })),
+		"TryParseIntoRange": ans(quietInto(func(dst []byte) (int, bool) {
+			return f.TryParseIntoRange(dst, padded, from, to)
+		})),
+		"TryParseIntoBytes": ans(quietInto(func(dst []byte) (int, bool) {
+			return f.TryParseIntoBytes(dst, array, from, to)
+		})),
+		"ParseValue":         ans(ofValue(octets.ParseValue(f, text, hexed))),
+		"ParseValueRange":    ans(ofValue(octets.ParseValueRange(f, padded, from, to, hexed))).by(shift),
+		"ParseValueBytes":    ans(ofValue(octets.ParseValueBytes(f, array, from, to, hexed))).by(shift),
+		"TryParseValue":      ans(quietValue(octets.TryParseValue(f, text, hexed))),
+		"TryParseValueRange": ans(quietValue(octets.TryParseValueRange(f, padded, from, to, hexed))),
+		"TryParseValueBytes": ans(quietValue(octets.TryParseValueBytes(f, array, from, to, hexed))),
+		"AppendString":       ans(asString(appendString(f, text))).asText(),
+	}
+}
+
+// appendString writes text after a prefix, which a refused write leaves as it was, and a write
+// keeps.
+func appendString(f *octets.Format, text string) (string, error) {
+	prefix := []byte("prefix")
+	got, err := f.AppendString(prefix[:len(prefix):len(prefix)], text)
+	if err != nil {
+		if string(got) != "prefix" {
+			return "", fmt.Errorf("a refused write answers %q, and not the destination", got)
+		}
+		return "", err
+	}
+	rest, ok := strings.CutPrefix(string(got), "prefix")
+	if !ok {
+		return "", errors.New("a write lost what the destination held")
+	}
+	return rest, nil
+}
+
+// errQuiet is a quiet read's false, which a case refused answers.
+var errQuiet = errors.New("refused, quietly")
+
+// An answer is what one read says.
+type answer struct {
+	octets []byte
+	err    error
+	shift  int  // The bytes before the range, which an index of a refusal counts too.
+	text   bool // The read answers the text and not its octets.
+	check  bool // The read answers whether it reads, and nothing else.
+}
+
+func ans(octets []byte, err error) answer { return answer{octets: octets, err: err} }
+func (a answer) by(shift int) answer      { a.shift = shift; return a }
+func (a answer) asText() answer           { a.text = true; return a }
+func (a answer) asCheck() answer          { a.check = true; return a }
+func (a answer) quiet() bool              { return errors.Is(a.err, errQuiet) }
+
+// askFormat asks a format every read and write of a case, and holds each to its answer.
+func askFormat(c suiteCase, f *octets.Format) error {
+	reads := readsOf(f, c.text)
+	for _, name := range slices.Sorted(maps.Keys(reads)) {
+		if err := judge(c, f, reads[name]); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	if c.accepted == nil {
+		return nil
+	}
+	if n, ok := f.Count(c.text); !ok || n != len(mustHex(c.accepted)) {
+		return fmt.Errorf("Count answers %d, %v, of a text of %d octets", n, ok, len(mustHex(c.accepted)))
+	}
+	return nil
+}
+
+func mustHex(raw json.RawMessage) []byte {
+	var digits string
+	if err := json.Unmarshal(raw, &digits); err != nil {
+		panic(err)
+	}
+	o, err := hex.DecodeString(digits)
+	if err != nil {
+		panic(err)
+	}
+	return o
+}
+
+func judge(c suiteCase, f *octets.Format, a answer) error {
+	if c.accepted == nil && a.quiet() {
+		return nil
+	}
+	if a.check {
+		if a.quiet() != (c.accepted == nil) {
+			return fmt.Errorf("answers %v", !a.quiet())
+		}
+		return nil
+	}
 	var syntax *octets.SyntaxError
 	var constraint *octets.ConstraintError
-	isSyntax, isConstraint := errors.As(err, &syntax), errors.As(err, &constraint)
+	isSyntax, isConstraint := errors.As(a.err, &syntax), errors.As(a.err, &constraint)
 	switch {
 	case c.reason != "":
 		if !isSyntax || isConstraint {
-			return fmt.Errorf("got %v, want a refusal for %s", err, c.reason)
+			return fmt.Errorf("got %v, want a refusal for %s", a.err, c.reason)
 		}
-		if string(syntax.Reason) != c.reason || syntax.Index != c.index {
-			return fmt.Errorf("refused for %s at %d, want %s at %d", syntax.Reason, syntax.Index, c.reason, c.index)
+		want := c.index
+		if want >= 0 {
+			want += a.shift
+		}
+		if string(syntax.Reason) != c.reason || syntax.Index != want {
+			return fmt.Errorf("refused for %s at %d, want %s at %d", syntax.Reason, syntax.Index, c.reason, want)
 		}
 	case c.constraint != "":
 		if !isConstraint || isSyntax {
-			return fmt.Errorf("got %v, want a refusal by %s", err, c.constraint)
+			return fmt.Errorf("got %v, want a refusal by %s", a.err, c.constraint)
 		}
 		if string(constraint.Constraint) != camel(c.constraint) {
 			return fmt.Errorf("refused by %s, want %s", constraint.Constraint, camel(c.constraint))
 		}
-		// Where the text is of the encoding, the octets that it holds break the same option.
-		if raw, err := encoding.Parse(c.text); err == nil {
-			if named, ok := parser.Violation(raw); !ok || string(named) != camel(c.constraint) {
+		// Where the text is of the encoding, a write of the octets that it holds breaks the same
+		// option.
+		if raw, err := widestOf(f).Parse(c.text); err == nil {
+			if named, ok := violation(f, raw); !ok || string(named) != camel(c.constraint) {
 				return fmt.Errorf("the octets of the text break %q, %v, want %s", named, ok, camel(c.constraint))
 			}
 		}
 	default:
-		if err != nil {
-			return fmt.Errorf("refused: %w", err)
+		if a.err != nil {
+			return fmt.Errorf("refused: %w", a.err)
 		}
-		return judgeValue(c, encoding, parser, got)
+		if a.text {
+			if string(a.octets) != c.text {
+				return errors.New("the text answered is not the text read")
+			}
+			return nil
+		}
+		return judgeValue(c, f, a.octets)
 	}
-	if got != nil {
+	if a.octets != nil {
 		return errors.New("octets beside a refusal")
 	}
 	return nil
+}
+
+// widestOf is a format of the encoding and the padding of f, and of the greatest maximum, which
+// reads the octets of any text of the encoding.
+func widestOf(f *octets.Format) *octets.Format {
+	wide, err := octets.NewFormat(octets.Options{Encoding: f.Encoding(), MaxLength: new(int64(topMax)),
+		AllowMissingPadding: f.AllowMissingPadding()})
+	if err != nil {
+		panic(err)
+	}
+	return wide
 }
 
 // camel names an option as the contract spells it, and the port in its own casing.
@@ -407,7 +591,7 @@ func camel(name string) string {
 	return out.String()
 }
 
-func judgeValue(c suiteCase, encoding octets.Encoding, parser octets.Parser, got []byte) error {
+func judgeValue(c suiteCase, f *octets.Format, got []byte) error {
 	var want string
 	if err := json.Unmarshal(c.accepted, &want); err != nil {
 		return fmt.Errorf("accepted: %w", err)
@@ -421,12 +605,14 @@ func judgeValue(c suiteCase, encoding octets.Encoding, parser octets.Parser, got
 	if c.written == nil {
 		return errors.New("an accepted case that holds no written")
 	}
-	if text := encoding.Text(got); text != *c.written {
-		return fmt.Errorf("written %s, want %s", text, *c.written)
+	// The format writes the octets that it read, as the case writes them, after what the
+	// destination held: the write rule.
+	written, err := f.Append([]byte("prefix"), got)
+	if err != nil || string(written) != "prefix"+*c.written || !f.Writable(got) {
+		return fmt.Errorf("written %q, %v, want %s", written, err, *c.written)
 	}
-	// The judgement of the value by the options names nothing.
-	if constraint, ok := parser.Violation(got); ok {
-		return fmt.Errorf("the options refuse the octets read, by %s", constraint)
+	if again, err := f.Parse(*c.written); err != nil || !bytes.Equal(again, got) {
+		return fmt.Errorf("the text written reads %x, %v", again, err)
 	}
 	return nil
 }
@@ -520,6 +706,20 @@ func TestAPlantedWrongAnswerFailsTheReader(t *testing.T) {
 			`"options": {"min_length": 1}, "refused"`},
 		{"options that break nothing", "options.json", `"options": {"length": 1}, "input": ""`,
 			`"options": {"length": 0}, "input": ""`},
+		{"an option of padding unset", "choice-missing-padding.json",
+			`"options": {"allow_missing_padding": true}, "input": "TQ", "accepted"`,
+			`"options": {"allow_missing_padding": false}, "input": "TQ", "accepted"`},
+		{"an option of padding set", "choice-missing-padding.json",
+			`"options": {"allow_missing_padding": false}, "input": "TQ", "refused"`,
+			`"options": {"allow_missing_padding": true}, "input": "TQ", "refused"`},
+		{"a padding that makes a format", "choice-missing-padding.json",
+			`"format": "base32", "options": {"allow_missing_padding": true}, "refused": {"options": true}`,
+			`"format": "base64", "options": {"allow_missing_padding": true}, "refused": {"options": true}`},
+		{"a written short of its padding", "choice-missing-padding.json", `"input": "TQ", "accepted": "4d", "written": "TQ=="`,
+			`"input": "TQ", "accepted": "4d", "written": "TQ"`},
+		{"an index of a long text", "long-texts.json", `"index": 20`, `"index": 19`},
+		{"an option of padding that is no boolean", "choice-missing-padding.json", `"allow_missing_padding": true`,
+			`"allow_missing_padding": 1`},
 	} {
 		t.Run("failure/"+tc.name, func(t *testing.T) {
 			res := plantedHub(t, func(dir string) { change(t, dir, tc.file, tc.old, tc.replacement) })
