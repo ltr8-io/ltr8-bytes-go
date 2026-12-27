@@ -525,3 +525,46 @@ func TestARangeOutOfTheTextPanics(t *testing.T) {
 		}()
 	}
 }
+
+// The library's own refusal for a length holds the count of the text in octets, worked out from
+// its code points, beside the bound, in every form of a read and in a write of a text: a character
+// beyond U+FFFF is one code point of four bytes, so a count of bytes would be four times as many.
+func TestALengthRefusalHoldsItsCountAndBound(t *testing.T) {
+	emoji := "\U0001F600"
+	for _, tc := range []struct {
+		options octets.Options
+		text    string
+		want    octets.ConstraintError
+	}{
+		{octets.Options{Encoding: octets.Base16, MaxLength: new(int64(1))}, strings.Repeat(emoji, 4),
+			octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: 2, Bound: 1}},
+		{octets.Options{Encoding: octets.Base16, MinLength: new(int64(3))}, strings.Repeat(emoji, 4),
+			octets.ConstraintError{Constraint: octets.ConstraintMinLength, Count: 2, Bound: 3}},
+		{octets.Options{Encoding: octets.Base16, Length: new(int64(3))}, "AB" + strings.Repeat(emoji, 2),
+			octets.ConstraintError{Constraint: octets.ConstraintLength, Count: 2, Bound: 3}},
+		{octets.Options{MaxLength: new(int64(5))}, strings.Repeat(emoji, 8),
+			octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: 6, Bound: 5}},
+		{octets.Options{Length: new(int64(4)), AllowMissingPadding: true}, "TQ" + emoji + emoji + "=",
+			octets.ConstraintError{Constraint: octets.ConstraintLength, Count: 3, Bound: 4}},
+	} {
+		f, err := octets.NewFormat(tc.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		padded := "\u00e9~" + tc.text + "=$"
+		from, to := len("\u00e9~"), len("\u00e9~")+len(tc.text)
+		for name, call := range map[string]func() error{
+			"Parse":        func() error { _, err := f.Parse(tc.text); return err },
+			"ParseRange":   func() error { _, err := f.ParseRange(padded, from, to); return err },
+			"ParseBytes":   func() error { _, err := f.ParseBytes([]byte(padded), from, to); return err },
+			"ParseInto":    func() error { _, err := f.ParseInto(nil, tc.text); return err },
+			"AppendString": func() error { _, err := f.AppendString(nil, tc.text); return err },
+		} {
+			err := call()
+			if refused, ok := err.(*octets.ConstraintError); !ok || refused.Constraint != tc.want.Constraint ||
+				refused.Count != tc.want.Count || refused.Bound != tc.want.Bound {
+				t.Errorf("%s of %q: %#v, want %+v", name, tc.text, err, tc.want)
+			}
+		}
+	}
+}

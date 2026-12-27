@@ -170,7 +170,9 @@ Each is easy to break silently; the test that holds it is named.
   refuse is refused for that, whatever else is wrong with it (`TestHub`).
 - **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
   (`TestWhichOptionRefuses`). A `*ConstraintError` holds that option's figure as `Bound`, and a
-  refusal of a read is a `ParserError` (`TestBoundAndParserError`).
+  refusal of a read is a `ParserError` (`TestBoundAndParserError`). Its `Count` is the octets the
+  text's code points say it holds, of a read in every form and of `AppendString`, and of `Append`
+  the octets' number (`TestALengthRefusalHoldsItsCountAndBound`).
 - **Options that admit nothing make no format**, each message compared whole, each rule broken
   alone (`TestOptions`). The `*Format` beside the error is nil, and the zero `Format` panics in each
   of its methods (`TestOptions`, `TestZeroValues`). A format keeps none of the caller's pointers
