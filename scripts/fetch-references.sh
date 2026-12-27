@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Fetches the hub's conformance suite into the gitignored .references/ directory: the
-# conformance/cases/ directory of ltr8-bytes, the repository the ports of this library share.
+# conformance/cases/ directory of ltr8-bytes, the repository the ports of this library share, and
+# its conformance/tools/, whose planted copies of the cases the reader is shown to fail.
 # hub_test.go asks this library every case but those of a lone surrogate, which it skips.
 #
 # It is pinned to a commit by its full SHA, never a branch or a tag: the cases this library is held
@@ -15,7 +16,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REF_DIR="$REPO_ROOT/.references"
 
 HUB_REPO="https://github.com/ltr8-io/ltr8-bytes"
-HUB_PIN="056f2f4bcee0db783b7b624b3d636fd069dbedf8"
+HUB_PIN="23b552a2284cdb5c29eb30e831ceed17e874f8a6"
 
 if [ "${1:-}" = "--force" ]; then
   echo "==> --force: removing $REF_DIR"
@@ -37,8 +38,9 @@ fetch_pinned() {
     rm -rf "$path"
     git init --quiet "$path"
     git -C "$path" remote add origin "$url"
-    git -C "$path" sparse-checkout set --no-cone "$@"
   fi
+  # Set on every run, so that a checkout made for fewer paths is given those added since.
+  git -C "$path" sparse-checkout set --no-cone "$@"
 
   local head
   head="$(git -C "$path" rev-parse --verify --quiet HEAD || true)"
@@ -53,7 +55,7 @@ fetch_pinned() {
   echo "    $dir -> $(git -C "$path" rev-parse --short HEAD)"
 }
 
-fetch_pinned hubs/ltr8-bytes "$HUB_REPO" "$HUB_PIN" /conformance/cases/
+fetch_pinned hubs/ltr8-bytes "$HUB_REPO" "$HUB_PIN" /conformance/cases/ /conformance/tools/
 
 echo
 echo "References ready in .references/"

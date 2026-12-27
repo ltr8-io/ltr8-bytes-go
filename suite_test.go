@@ -11,15 +11,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
 // This file reads the conformance suite of an ltr8 hub, by the contract its
 // conformance/cases/README.md states, and knows nothing of bytes. hub_test.go asks the cases.
 
-const suiteVersion = "2"
+const suiteVersion = "3"
 
 // A suiteFormat is what a hub's README lists for one of its formats.
 type suiteFormat struct {
@@ -27,6 +29,8 @@ type suiteFormat struct {
 	reasons     []string
 	constraints []string // Those of an option or a rule.
 	defaults    []string // Of the constraints, those that hold where the case does not set them.
+	lengths     []string // Of the constraints, those that bound a length, whose refusal holds a count.
+	unplaced    []string // Of the reasons, those that name no position, and have no index.
 }
 
 type suiteCase struct {
@@ -52,6 +56,7 @@ type suiteCase struct {
 	reason        string
 	index         int // In bytes of the text. -1 where the case states none.
 	constraint    string
+	count         int64 // The count of a refusal for a length; -1 beside any other.
 	refusesOption bool
 }
 
@@ -97,6 +102,10 @@ func readSuite(hub string, formats map[string]suiteFormat) ([]suiteCase, error) 
 		if err != nil {
 			faults = append(faults, fmt.Errorf("%s: %w", name, err))
 			continue
+		}
+		// A file laid out otherwise is a fault, and its cases, which are well formed, are judged.
+		if err := checkLayout(raw); err != nil {
+			faults = append(faults, fmt.Errorf("%s: %w", name, err))
 		}
 		for i, line := range lines {
 			c, err := readCase(line, family, formats)
@@ -178,7 +187,7 @@ func object(raw json.RawMessage, required, optional []string) (map[string]json.R
 var caseName = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*$`)
 
 func readCase(raw json.RawMessage, family string, formats map[string]suiteFormat) (suiteCase, error) {
-	c := suiteCase{index: -1}
+	c := suiteCase{index: -1, count: -1}
 	members, err := object(raw, []string{"id", "format"},
 		[]string{"options", "input", "octets", "value", "refused", "accepted", "written"})
 	if err != nil {
@@ -260,10 +269,11 @@ func readCase(raw json.RawMessage, family string, formats map[string]suiteFormat
 }
 
 func (c *suiteCase) readRefusal(raw json.RawMessage, format suiteFormat, points []rune, ofPoints bool) error {
-	members, err := object(raw, nil, []string{"reason", "index", "constraint", "options"})
+	members, err := object(raw, nil, []string{"reason", "index", "constraint", "count", "options"})
 	if err != nil {
 		return err
 	}
+	_, counted := members["count"]
 	if options, ok := members["options"]; ok {
 		if string(options) != "true" || len(members) != 1 || c.hasText || c.value != nil {
 			return errors.New("options refused beside something else")
@@ -276,11 +286,28 @@ func (c *suiteCase) readRefusal(raw json.RawMessage, format suiteFormat, points 
 			return err
 		}
 		_, set := c.options[c.constraint]
-		if len(members) != 1 || !slices.Contains(format.constraints, c.constraint) ||
-			!set && !slices.Contains(format.defaults, c.constraint) {
+		length := slices.Contains(format.lengths, c.constraint)
+		if !slices.Contains(format.constraints, c.constraint) || !set && !slices.Contains(format.defaults, c.constraint) {
 			return fmt.Errorf("a constraint %q that does not hold here", c.constraint)
 		}
+		switch {
+		case length && !counted:
+			return fmt.Errorf("a refusal for %s without a count", c.constraint)
+		case !length && counted:
+			return fmt.Errorf("a count beside %s, which bounds no length", c.constraint)
+		case counted && len(members) != 2, !counted && len(members) != 1:
+			return errors.New("a constraint beside a reason")
+		}
+		if counted {
+			if err := json.Unmarshal(members["count"], &c.count); err != nil || c.count < 0 ||
+				!integer.Match(members["count"]) {
+				return fmt.Errorf("a count, %s, that is no integer of zero or more", members["count"])
+			}
+		}
 		return nil
+	}
+	if counted {
+		return errors.New("a count beside no constraint")
 	}
 	if err := json.Unmarshal(members["reason"], &c.reason); err != nil {
 		return err
@@ -289,7 +316,14 @@ func (c *suiteCase) readRefusal(raw json.RawMessage, format suiteFormat, points 
 		return fmt.Errorf("a reason %q, which the hub does not list for the format", c.reason)
 	}
 	raw, ok := members["index"]
-	if !ok {
+	switch {
+	case ok && c.value != nil:
+		return errors.New("an index of a value, which has no position")
+	case ok && slices.Contains(format.unplaced, c.reason):
+		return fmt.Errorf("an index beside %s, which names no position", c.reason)
+	case !ok && c.value == nil && !slices.Contains(format.unplaced, c.reason):
+		return fmt.Errorf("no index beside %s, which names a position", c.reason)
+	case !ok:
 		return nil
 	}
 	if err := json.Unmarshal(raw, &c.index); err != nil {
@@ -307,6 +341,141 @@ func (c *suiteCase) readRefusal(raw json.RawMessage, format suiteFormat, points 
 		c.index = len(string(points[:c.index]))
 	}
 	return nil
+}
+
+// The contract's keys of a case and of a refusal, in its order. Every other object's keys are in
+// ascending order.
+var (
+	caseKeys    = []string{"id", "format", "options", "input", "octets", "value", "refused", "accepted", "written"}
+	refusalKeys = []string{"reason", "index", "constraint", "count", "options"}
+	integer     = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+)
+
+// checkLayout holds a file to the layout the contract fixes: it is laid out again from what it
+// holds, as the contract lays it out, and the two must be the same bytes. A key out of its order,
+// a key held twice, a space more or less, an escape of another form or a number that is no integer
+// is a fault.
+func checkLayout(raw []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var file struct {
+		Family string            `json:"family"`
+		About  string            `json:"about"`
+		Cases  []json.RawMessage `json:"cases"`
+	}
+	if err := decoder.Decode(&file); err != nil {
+		return err
+	}
+	var out strings.Builder
+	out.WriteString(`{"family": ` + layString(file.Family) + `, "about": ` + layString(file.About) + `, "cases": [` + "\n")
+	for i, raw := range file.Cases {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		var c any
+		if err := decoder.Decode(&c); err != nil {
+			return err
+		}
+		line, err := layValue(c, caseKeys)
+		if err != nil {
+			return fmt.Errorf("case %d: %w", i+1, err)
+		}
+		out.WriteString(line)
+		if i < len(file.Cases)-1 {
+			out.WriteString(",")
+		}
+		out.WriteString("\n")
+	}
+	out.WriteString("]}\n")
+	if laid := out.String(); laid != string(raw) {
+		for n, line := range strings.Split(string(raw), "\n") {
+			if again := strings.Split(laid, "\n"); n >= len(again) || again[n] != line {
+				return fmt.Errorf("line %d is not laid out as the contract lays it out", n+1)
+			}
+		}
+		return errors.New("the file is not laid out as the contract lays it out")
+	}
+	return nil
+}
+
+// layValue lays out a value as Python's json.dumps does with ensure_ascii and its default
+// separators: an object's keys in the order given where it is a case's or a refusal's, and in
+// ascending order otherwise.
+func layValue(v any, order []string) (string, error) {
+	switch v := v.(type) {
+	case string:
+		return layString(v), nil
+	case json.Number:
+		n, err := strconv.ParseInt(v.String(), 10, 64)
+		if !integer.MatchString(v.String()) || err != nil || n > 1<<53-1 || n < -(1<<53-1) {
+			return "", fmt.Errorf("a number, %s, that is no integer of the contract", v)
+		}
+		return v.String(), nil
+	case bool:
+		return strconv.FormatBool(v), nil
+	case []any:
+		parts := make([]string, len(v))
+		for i, member := range v {
+			part, err := layValue(member, nil)
+			if err != nil {
+				return "", err
+			}
+			parts[i] = part
+		}
+		return "[" + strings.Join(parts, ", ") + "]", nil
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(v))
+		if order != nil {
+			keys = slices.DeleteFunc(slices.Clone(order), func(key string) bool { _, ok := v[key]; return !ok })
+		}
+		parts := make([]string, 0, len(keys))
+		for _, key := range keys {
+			var inner []string
+			if order != nil && key == "refused" {
+				inner = refusalKeys
+			}
+			part, err := layValue(v[key], inner)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, layString(key)+": "+part)
+		}
+		return "{" + strings.Join(parts, ", ") + "}", nil
+	}
+	return "", fmt.Errorf("a value, %v, of no kind the contract has", v)
+}
+
+// layString writes a string as the contract does: ASCII alone, a supplementary character as the
+// escapes of its surrogate pair.
+func layString(s string) string {
+	var out strings.Builder
+	out.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"':
+			out.WriteString(`\"`)
+		case r == '\\':
+			out.WriteString(`\\`)
+		case r == '\b':
+			out.WriteString(`\b`)
+		case r == '\f':
+			out.WriteString(`\f`)
+		case r == '\n':
+			out.WriteString(`\n`)
+		case r == '\r':
+			out.WriteString(`\r`)
+		case r == '\t':
+			out.WriteString(`\t`)
+		case r >= 0x20 && r <= 0x7e:
+			out.WriteRune(r)
+		case r > 0xffff:
+			high, low := utf16.EncodeRune(r)
+			fmt.Fprintf(&out, `\u%04x\u%04x`, high, low)
+		default:
+			fmt.Fprintf(&out, `\u%04x`, r)
+		}
+	}
+	out.WriteByte('"')
+	return out.String()
 }
 
 func isSurrogate(r rune) bool { return 0xd800 <= r && r <= 0xdfff }

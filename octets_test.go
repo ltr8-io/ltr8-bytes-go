@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -112,99 +111,6 @@ func TestTheHelperThatMakesALongText(t *testing.T) {
 				t.Errorf("%d, %d octets: %q, want %q", encoding, n, got, want)
 			}
 		}
-	}
-}
-
-// The default is 16 MiB of octets and the upper bound is 128 MiB, for each encoding, and a text
-// of one octet more is refused where a text of the limit is read. A refused text is told apart
-// from a malformed one by its type, and its count is the octets that its size holds.
-func TestTheDefaultAndTheUpperBound(t *testing.T) {
-	for _, encoding := range octets.Encodings() {
-		for _, tc := range []struct {
-			name  string
-			limit int
-			read  func(string) ([]byte, error)
-			valid func(string) bool
-		}{
-			{"the default", defMax, standard(encoding).Parse, standard(encoding).Valid},
-			{"a MaxLength of 128 MiB", topMax, func(text string) ([]byte, error) {
-				parser, err := newFormat(encoding, octets.Options{MaxLength: new(int64(topMax))})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return parser.Parse(text)
-			}, nil},
-			{"a Length of 128 MiB", topMax, func(text string) ([]byte, error) {
-				parser, err := newFormat(encoding, octets.Options{Length: new(int64(topMax))})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return parser.Parse(text)
-			}, nil},
-		} {
-			at := textOfZeros(encoding, tc.limit)
-			got, err := tc.read(at)
-			if err != nil || len(got) != tc.limit || cap(got) != tc.limit || got[0] != 0 || got[len(got)-1] != 0 ||
-				bytes.Count(got, []byte{0}) != tc.limit {
-				t.Fatalf("%d, %s: %d octets, %v", encoding, tc.name, len(got), err)
-			}
-			if tc.valid != nil && !tc.valid(at) {
-				t.Errorf("%d, %s: a text of the limit is not valid", encoding, tc.name)
-			}
-			at, got = "", nil
-			over := textOfZeros(encoding, tc.limit+1)
-			if got, err = tc.read(over); got != nil {
-				t.Errorf("%d, %s: octets beside a refusal", encoding, tc.name)
-			}
-			// Over a Length of 128 MiB the text is over the MaxLength too, which is 128 MiB where a
-			// Length is set, and is judged first: ltr8-io/ltr8-bytes#58.
-			want := &octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: int64(tc.limit + 1),
-				Bound: int64(tc.limit)}
-			if refused, ok := err.(*octets.ConstraintError); !ok || *refused != *want {
-				t.Errorf("%d, %s: %v, want %v", encoding, tc.name, err, want)
-			}
-			if tc.valid != nil && tc.valid(over) {
-				t.Errorf("%d, %s: a text over the limit is valid", encoding, tc.name)
-			}
-			// A text that is over the limit and malformed is refused for the limit.
-			if _, err := tc.read("$" + over[1:]); !errors.As(err, new(*octets.ConstraintError)) {
-				t.Errorf("%d, %s: a malformed text over the limit is refused for %v", encoding, tc.name, err)
-			}
-			over = ""
-			runtime.GC()
-		}
-	}
-}
-
-// A Length set and a MaxLength not admit up to 128 MiB of octets, the most that any option admits,
-// and no more: a text of 128 MiB is refused for its Length, and one of an octet more for the
-// MaxLength, of 128 MiB, which the refusal is handed. 1.0.0 refused both for the Length:
-// ltr8-io/ltr8-bytes#58. A write is judged alike.
-func TestALengthAloneAdmitsUpTo128MiB(t *testing.T) {
-	f, err := newFormat(octets.Base64, octets.Options{Length: new(int64(5))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		n    int
-		want octets.ConstraintError
-	}{
-		{topMax, octets.ConstraintError{Constraint: octets.ConstraintLength, Count: topMax, Bound: 5}},
-		{topMax + 1, octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: topMax + 1, Bound: topMax}},
-	} {
-		text := textOfZeros(octets.Base64, tc.n)
-		_, err := f.Parse(text)
-		if refused, ok := err.(*octets.ConstraintError); !ok || *refused != tc.want {
-			t.Errorf("%d octets: %v, want %+v", tc.n, err, tc.want)
-		}
-		if f.Valid(text) {
-			t.Errorf("%d octets: valid", tc.n)
-		}
-		if constraint, ok := violation(f, make([]byte, tc.n)); !ok || constraint != tc.want.Constraint {
-			t.Errorf("a write of %d octets: %q, %v", tc.n, constraint, ok)
-		}
-		text = ""
-		runtime.GC()
 	}
 }
 

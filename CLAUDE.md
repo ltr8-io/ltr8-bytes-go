@@ -130,20 +130,30 @@ Release.
 Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate (`TestHub`).
-  The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
-  none. It has `octets`, since a string holds any octets and the reads of a `[]byte` take them,
-  and runs those 755, and `allow_missing_padding`, and runs those 927. Each case is asked of every
-  read, whole, of a range and of octets, quiet, as the text, into an array, by a value function,
-  and of `AppendString`, of the format of its options and of the standard format where it sets
-  none, and an accepted text's octets are written back by the format. The three bytes of
-  U+FFFD count as a lone surrogate does, and the 64 cases are asked with them, and pass
-  (`TestWhatLooksLikeALoneSurrogate`). The counts are asserted, by family, by format and in all,
-  and against the hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is
-  not there fails, and `hubDirectory` never skips (`TestAMissingSuiteFails`). `suite_test.go` reads
-  a hub's suite and knows nothing of bytes, so that another port copies it.
-- **The reader fails what is wrong**: a planted wrong answer of each member, reason, index,
-  constraint, verdict, accepted octets and written text, and each fault of the suite's shape, fail
-  it (`TestAPlantedWrongAnswerFailsTheReader`).
+  The suite is at version 3 of the case format, and a suite of another version is refused. The
+  port declares that it lacks `lone_surrogates` alone: its text is bytes, and a lone surrogate has
+  none. It has every other capability the suite marks and declares none: `octets`,
+  `allow_missing_padding`, `write_options`, and the capabilities of an answer, `write_reasons` and
+  `count`. Each case of a text is asked of every read, whole, of a range and of octets, quiet, as
+  the text, into an array, by a value function, and of `AppendString` and the checks; an accepted
+  text's octets are counted, written by every write and read back; a text of the format refused
+  for a length is written again, refused for the same option with the same count. Each case of a
+  value is written by every write. Each is asked of the format of its options and of the standard
+  format where it sets none, and every refusal for a length is held to its count and its bound.
+  The three bytes of U+FFFD count as a lone surrogate does, and the 64 cases are asked with them,
+  and pass (`TestWhatLooksLikeALoneSurrogate`). The cases are counted by family, by format, by
+  capability and by skip, the entry points asked and the comparisons made too, and held to the
+  hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is not there
+  fails, and `hubDirectory` never skips (`TestAMissingSuiteFails`). `suite_test.go` reads a hub's
+  suite, its layout among it, and knows nothing of bytes, so that another port copies it.
+- **The reader fails what is wrong**: a wrong answer of each kind given in place of the library's,
+  the verdict, the reason, the index, the kind of the refusal, the constraint, the count, the bound,
+  the octets read, the text answered, the text written, the check of a write and a refused write
+  that touches its destination (`TestTheReaderFailsAWrongAnswerOfEachKind`); a wrong answer and a
+  fault planted in a copy of the cases (`TestAPlantedWrongAnswerFailsTheReader`); the hub's own
+  three plants, which need Python 3.11 or later (`TestTheHubsPlantsFailTheReader`); each tally
+  planted wrong (`TestEachTallyIsHeld`); and each expected answer built from its case
+  (`TestTheExpectedAnswersAreBuiltFromTheCase`).
 - **A text is read strictly**: the alphabet and the padding of RFC 4648 section 3.3, and nothing
   else. A line break, a space, a character beyond ASCII and base32 in lower case are refused,
   where the standard library's decoders and `encoding/json` take some of them, so they are never
@@ -157,9 +167,11 @@ Each is easy to break silently; the test that holds it is named.
   base64 is a character of the next quantum and not the end of the text
   (`TestAByteAfterWholeQuantaIsNotTheEnd`).
 - **The default is 16 MiB of octets and the upper bound 128 MiB**, for each encoding, and one octet
-  more is refused (`TestTheDefaultAndTheUpperBound`). A `Length` needs no `MaxLength`
-  (`TestALengthNeedsNoMaxLength`), and with none admits up to 128 MiB, past which a text is refused
-  for the `MaxLength` (`TestALengthAloneAdmitsUpTo128MiB`).
+  more is refused; a `Length` with no `MaxLength` admits up to 128 MiB, past which a text is refused
+  for the `MaxLength`. Each size the hub's `docs/adding-a-port.md` states is read and written, or
+  refused with its constraint, its count and its bound, in each format, through every read and
+  write (`TestTheSizesTheHubStates`). A `Length` needs no `MaxLength`
+  (`TestALengthNeedsNoMaxLength`).
 - **`AllowMissingPadding` reads a base64 or base64url text whose last quantum is short of its
   padding, and only that**, by the hub's table, in every form, and is refused for base32 and base16
   (`TestMissingPadding`, `TestOptions`, `TestHub`); a second reading of the hub's rules holds it
