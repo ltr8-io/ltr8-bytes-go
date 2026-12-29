@@ -134,20 +134,22 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate
   (`TestTheSuitePasses`). The port declares that it lacks `lone_surrogates`: its text is bytes, and
-  a lone surrogate has none. It has `octets`, since a string holds any octets and the reads of a
-  `[]byte` take them, and `allow_missing_padding`, and runs the cases of each. The suite is asked by
-  the reader of case format version 3 in `hubsuite/`, of package `hubsuite_test`, of tests alone.
-  Its `adapter_test.go` is the one file of it that names this library: it states the library as the
-  reader asks it, and the figures of the run at the pin, each entry point's questions exactly. Every
-  other file of `hubsuite/` is the same in every Go port of the family, and names no library
-  (`TestTheSharedFilesNameNoLibrary`). Each case is asked of every read in each of its forms, a
-  string, a range of one among octets of no UTF-8 and among characters the format reads, and octets
-  whole, among others, with room past them and cut at their end, an index into octets among them;
-  of the format of its options, of the standard one where it has none, and of one made with the
-  reader's caller refusals; of `AppendString`; and an accepted value of every write, into a
-  destination with room and into a full one. The adapter's `More` asks each read into a
-  destination and each count of every case's text, held to what `Parse` answers. The sizes that no
-  case holds, a text and a write of 16 MiB and of 128 MiB and one octet more, are held by
+  a lone surrogate has none. The 64 are asked with the three bytes of U+FFFD in place of each
+  surrogate, read from the fetched suite, and give each case's answer
+  (`TestWhatLooksLikeALoneSurrogate`). It has `octets`, since a string holds any octets and the
+  reads of a `[]byte` take them, and `allow_missing_padding`, and runs the cases of each. The suite
+  is asked by the reader of case format version 3 in `hubsuite/`, of package `hubsuite_test`, of
+  tests alone. Its `adapter_test.go` is the one file of it that names this library: it states the
+  library as the reader asks it, and the figures of the run at the pin, each entry point's questions
+  exactly. Every other file of `hubsuite/` is the same in every Go port of the family, and names no
+  library (`TestTheSharedFilesNameNoLibrary`). Each case is asked of every read in each of its
+  forms, a string, a range of one among octets of no UTF-8 and among characters the format reads,
+  and octets whole, among others, with room past them and cut at their end, an index into octets
+  among them; of the format of its options, of the standard one where it has none, and of one made
+  with the reader's caller refusals; of `AppendString`; and an accepted value of every write, into a
+  destination with room and into a full one. The adapter's `More` asks each read into a destination
+  and each count of every case's text, held to what `Parse` answers. The sizes that no case holds, a
+  text and a write of 16 MiB and of 128 MiB and one octet more, are held by
   `TestTheSizesTheHubStates`, which the adapter names. The line states every figure
   (`TestTheLineStatesEveryFigure`). The figures are those a count of the case files makes
   (`TestTheFiguresAreCountedFromTheCases`), and a run is held to them exactly

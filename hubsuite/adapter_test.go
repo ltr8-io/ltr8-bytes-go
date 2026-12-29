@@ -432,7 +432,8 @@ func portAdapter() *Adapter {
 		Refusal: octRefusal,
 		Declared: map[string]string{
 			capLone: "a Go string is of bytes, and holds no lone surrogate; the port reads octets, " +
-				"whose cases run, and TestBytesThatAreNoUTF8 holds them",
+				"whose cases run, and TestBytesThatAreNoUTF8 holds them; TestWhatLooksLikeALoneSurrogate " +
+				"asks the cases skipped with U+FFFD in place of each surrogate",
 		},
 		Own: map[string]func(*Case) bool{"allow_missing_padding": octOwnPadding},
 		Sections: map[string]Section{
@@ -447,8 +448,7 @@ func portAdapter() *Adapter {
 			"The tools":   {Why: "the hub's tools, of which the shared tests run the plants"},
 		},
 		SetAside: map[string]string{
-			"Encodings": "the list of the four encodings, which no case states; the port's tests range " +
-				"over it, and TestThePublicSurface holds its type",
+			"Encodings": "the list of the four encodings, which no case states; TestEncodings",
 		},
 	}
 }
