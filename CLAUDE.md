@@ -62,8 +62,10 @@ options admit, and a refusal of each kind over a text of that size. A row of ref
 reason and the index of what it times, before the clock, and its text is of whole quanta of its own
 encoding, so that no row times another refusal. The call alone is in the clock.
 
-The suite is pinned by its commit in `scripts/fetch-references.sh`, and moving it is a change like
-any other. **A suite that is not fetched fails the tests**, and is never skipped.
+The suite is pinned by its commit in `scripts/fetch-references.sh`, which writes it to the
+checkout's `PIN`, and moving it is a change like any other. **A suite that is not fetched fails the
+tests**, and is never skipped. The reader's plants run the hub's own tool on `python3`, or on the
+Python that `LTR8_HUB_TOOLS_PYTHON` names, of 3.13 or later; a tool that fails fails the test.
 `LTR8_HUB_BYTES` names another checkout of the hub, so that this port is tested on a change to the
 suite before the pin moves. A text that the fuzzing finds at fault is written to `testdata/fuzz/`,
 and is committed with the fix.
@@ -112,7 +114,7 @@ Release.
 ## Conventions
 
 - Go 1.26.0 and one dependency, ltr8-unicode-units 1.0.1, for the tests too. No `unsafe` but in
-  `guard_test.go`.
+  `guard_test.go` and the shared reader of `hubsuite/`, which knows a string by its memory.
 - **A comment says why, never what.** Present tense, current contract: no dates, no "used to", no
   "no longer". An edit deletes the comments it makes untrue. A doc comment of the public surface is
   the one place a comment says what.
@@ -130,21 +132,82 @@ Release.
 
 Each is easy to break silently; the test that holds it is named.
 
-- **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate (`TestHub`).
-  The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
-  none. It has `octets`, since a string holds any octets and the reads of a `[]byte` take them,
-  and runs those 755, and `allow_missing_padding`, and runs those 927. Each case is asked of every
-  read, whole, of a range and of octets, quiet, as the text, into an array, by a value function,
-  and of `AppendString`, of the format of its options and of the standard format where it sets
-  none, and an accepted text's octets are written back by the format. The three bytes of
-  U+FFFD count as a lone surrogate does, and the 64 cases are asked with them, and pass
-  (`TestWhatLooksLikeALoneSurrogate`). The counts are asserted, by family, by format and in all,
-  and against the hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is
-  not there fails, and `hubDirectory` never skips (`TestAMissingSuiteFails`). `suite_test.go` reads
-  a hub's suite and knows nothing of bytes, so that another port copies it.
-- **The reader fails what is wrong**: a planted wrong answer of each member, reason, index,
-  constraint, verdict, accepted octets and written text, and each fault of the suite's shape, fail
-  it (`TestAPlantedWrongAnswerFailsTheReader`).
+- **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate
+  (`TestTheSuitePasses`). The port declares that it lacks `lone_surrogates`: its text is bytes, and
+  a lone surrogate has none. It has `octets`, since a string holds any octets and the reads of a
+  `[]byte` take them, and `allow_missing_padding`, and runs the cases of each. The suite is asked by
+  the reader of case format version 3 in `hubsuite/`, of package `hubsuite_test`, of tests alone.
+  Its `adapter_test.go` is the one file of it that names this library: it states the library as the
+  reader asks it, and the figures of the run at the pin, each entry point's questions exactly. Every
+  other file of `hubsuite/` is the same in every Go port of the family, and names no library
+  (`TestTheSharedFilesNameNoLibrary`). Each case is asked of every read in each of its forms, a
+  string, a range of one among octets of no UTF-8 and among characters the format reads, and octets
+  whole, among others, with room past them and cut at their end, an index into octets among them;
+  of the format of its options, of the standard one where it has none, and of one made with the
+  reader's caller refusals; of `AppendString`; and an accepted value of every write, into a
+  destination with room and into a full one. The adapter's `More` asks each read into a
+  destination and each count of every case's text, held to what `Parse` answers. The sizes that no
+  case holds, a text and a write of 16 MiB and of 128 MiB and one octet more, are held by
+  `TestTheSizesTheHubStates`, which the adapter names. The line states every figure
+  (`TestTheLineStatesEveryFigure`). The figures are those a count of the case files makes
+  (`TestTheFiguresAreCountedFromTheCases`), and a run is held to them exactly
+  (`TestTheFiguresOfTheAdapterAreHeld`). The suite is at its pin, and a checkout at another commit
+  or of none is a fault, never a skip; a git checkout is held by its HEAD and its status
+  (`TestACheckoutAtAnotherCommitOrNoneIsAFault`, `TestAGitCheckoutIsHeldByItsCommitAndItsStatus`,
+  `TestTheEnvironmentNamesACheckoutHeldToThePin`, `TestTheScriptFetchesThePin`,
+  `TestNoTestIsSkipped`). The shared `TestMain` refuses a `-run` or a `-skip` that leaves out
+  `TestTheSuitePasses`, and `-short`, so that one test is run beside it, as
+  `go test -run 'TestTheSuitePasses|TestName' ./hubsuite/`
+  (`TestASelectionThatLeavesOutTheSuiteIsRefused`). An allowed difference is judged both ways
+  (`TestAnAllowedDifferenceIsJudgedBothWays`).
+- **The reader fails what is wrong.** Each plant of the hub's own tool, of an answer, of a layout
+  and of a write, fails it by the hold its note names (`TestEachPlantOfTheHubFailsByItsHold`), and
+  so does each table of the README it reads, planted (`TestEachTableOfTheReadmeIsHeldBothWays`).
+  Each entry point planted wrong, or left out, fails its case, and so does the library's refusal in
+  place of the reader's caller refusal (`TestEachEntryPlantedWrongFails`,
+  `TestEachEntryLeftOutFails`, `TestALibraryRefusalInPlaceOfACallersFails`). The reader's own tests
+  ask a made-up library of `hubsuite/madeup_test.go` through a made-up hub, and plant a fault of
+  each hold in it: an answer, a refusal held whole, nothing of the input in a refusal of a read or a
+  write, a caller's refusal handed what the shape names, a spelling out of bounds and its read back,
+  ranges and octets as Go has them, checks that agree, and a difference
+  (`TestTheMadeUpSuitePasses`, `TestEachFaultOfTheLibraryFailsByItsHold`,
+  `TestEveryPlantIsOfTheLibrary`, `TestAWritersReasonGivenAsALimitIsHeldByName`,
+  `TestTheEntriesOfTheMadeUpLibraryAreHeld`, `TestTheMadeUpFiguresAreCountedFromTheCases`,
+  `TestEachTableOfTheMadeUpReadmeIsHeldBothWays`, `TestTheListingIsHeldToTheReadmeBothWays`,
+  `TestAMadeUpCheckoutAtAnotherCommitIsAFault`, `TestAMadeUpDifferenceIsHeldBothWays`,
+  `TestEachExportIsAskedOrSetAside`, `TestWhatIsNotHeldIsListed`,
+  `TestARefusalOfAnotherPackageIsAFault`, `TestTheSurroundingsOfARangeAreHeld`,
+  `TestAQuestionTheShapeDoesNotAskIsAFault`, `TestEachArgumentTheShapeNamesIsHanded`,
+  `TestAWriteThatIsAFunctionIsNamedForIt`, `TestARefusalThatWrapsIsHeldToWhatTheAdapterStates`,
+  `TestACaseSkippedByTwoDeclarationsIsCountedOnce`,
+  `TestAnAnswerPlantedOnASkippedCaseIsPlantedAgain`, `TestTheFormsOfAReadAreHeld`,
+  `TestABoundHandedIsHeldThoughTheAdapterReadsItNot`, `TestTheFigureOfAnOptionIsHeld`,
+  `TestContinuesAreHeldToCharactersTheFormatReads`, `TestAWriteWithNoSpellingIsListed`,
+  `TestAFigureOfNoNameAskedIsAFault`, `TestOctetsAreCountedByMaximalSubparts`,
+  `TestThePartsHiddenAreHeldOfAReadThatIsAFunction`, `TestAStringOfBase16IsReadAsOctets`,
+  `TestAWriteThatIsAFunctionAnswersAText`, `TestTheProseOfTheLengthsIsHeldOfMaxLengthAlone`,
+  `TestTheCountedFiguresHoldEachName`, `TestEachPartOfARefusalAndAValueIsHeld`,
+  `TestALengthRowWithAnOptionHoldsTheCasesThatSetIt`,
+  `TestALimitOfTwoEndsHoldsATextToTheEndItBreaks`, `TestTwoMapsOfJSONAreTheSameOnlyByEveryKey`,
+  `TestALengthOfNeitherEndIsBrokenByAnyOtherCount`,
+  `TestThePartnerOfACaseIsOfItsFormatOptionsAndBound`, `TestTheRefusalACaseAsksIsOfItsKind`,
+  `TestTheSmallRulesOfAPortsRefusal`, `TestTheWordsOfARefusalAreHeldInEachForm`,
+  `TestATextIsAlteredOnlyPastTheIndex`, `TestACapabilityIsKnownByEachThatNamesIt`,
+  `TestTheFigureOfABoundIsOfItsOptionAndItsRow`,
+  `TestARefusalInsideAnotherIsOfTheLibraryToADepth`, `TestTheToolsNoteOfNoPlantIsNoPlant`,
+  `TestAWriteDeclinesOnlyForTheCauseStated`,
+  `TestAWriteThatIsAFunctionTakesTheFormatOnlyWhereItsFirstParameterDoes`,
+  `TestTheNotesAreOneLineOfEachKind`, `TestAConstraintInForceByARuleIsStated`,
+  `TestAMemberOfATypeOfSeveralFormatsIsStatedOnce`, `TestACaseAskedInNoRangeIsListed`,
+  `TestAnAnswerIsComparedByItsType`, `TestOneTypeMayBeTheRefusalOfSeveralKinds`,
+  `TestAFigureOfSeveralValuesIsHeldByEach`, `TestAFigureOfTheReadmeIsReadWithItsUnit`,
+  `TestTheDigitBoundOfAWriteIsHeld`, `TestARunIsJudgedByMovingItAndByTheWordsOfOtherCases`,
+  `TestARunOfTheTextAWriteWouldWriteIsListed`, `TestARunOfAnOctetsCaseIsMovedInTheOctets`,
+  `TestAFormatOfNoHiddenPartsIsListed`, `TestAReadWhoseReceiverTakesNoCallerIsStated`,
+  `TestAnEntryUnderNoOptionIsHeldToTheStandardFormat`,
+  `TestAnAccessorOfFieldsIsCountedAndASetAsideNamesATest`). Each check of the suite's files and of
+  its README, and each statement of the adapter, planted wrong in the made-up hub, is found
+  (`TestEachFaultOfTheMadeUpSuiteIsFound`, `TestEachStatementOfTheMadeUpAdapterIsHeld`).
 - **A text is read strictly**: the alphabet and the padding of RFC 4648 section 3.3, and nothing
   else. A line break, a space, a character beyond ASCII and base32 in lower case are refused,
   where the standard library's decoders and `encoding/json` take some of them, so they are never
@@ -167,12 +230,12 @@ Each is easy to break silently; the test that holds it is named.
   (`TestALengthNeedsNoMaxLength`).
 - **`AllowMissingPadding` reads a base64 or base64url text whose last quantum is short of its
   padding, and only that**, by the hub's table, in every form, and is refused for base32 and base16
-  (`TestMissingPadding`, `TestOptions`, `TestHub`); a second reading of the hub's rules holds it
-  (`TestMissingPaddingAgainstASecondReading`, `FuzzParse`).
+  (`TestMissingPadding`, `TestOptions`, `TestTheSuitePasses`); a second reading of the hub's rules
+  holds it (`TestMissingPaddingAgainstASecondReading`, `FuzzParse`).
 - **The options are judged first, from the code points the text holds**, and a text that they admit
   whatever it holds is not read for them (`TestJudgeTextAnswersWhatTheExactCountDoes`,
   `TestTheCountOfEachSizeAndPadding`). A text that they
-  refuse is refused for that, whatever else is wrong with it (`TestHub`).
+  refuse is refused for that, whatever else is wrong with it (`TestTheSuitePasses`).
 - **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
   (`TestWhichOptionRefuses`). A `*ConstraintError` holds that option's figure as `Bound`, and a
   refusal of a read is a `ParserError` (`TestBoundAndParserError`). Its `Count` is the octets the
@@ -238,7 +301,7 @@ Each is easy to break silently; the test that holds it is named.
   length to 5,000 (`TestAppendAllocatesTheTextAlone`, `TestTextIsTheHostsForEveryLength`).
 - **The octets are exactly their number and are the caller's**: no capacity beyond them, nothing
   shared with another read, `nil` beside a refusal and empty, not `nil`, for the empty text
-  (`TestTheOctetsAreAnExactCopy`, `TestTheEmptyTextIsNoOctets`, `TestHub`).
+  (`TestTheOctetsAreAnExactCopy`, `TestTheEmptyTextIsNoOctets`, `TestTheSuitePasses`).
 - **The read is held to a second reading**, apart from the library: regular expressions of the
   form and of how far a text can be read, and the octets worked out as a string of bits. Random
   texts and options, every short text over a small alphabet, the text that the library writes read
