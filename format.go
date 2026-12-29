@@ -63,10 +63,12 @@ type Options struct {
 	// base16 do not take it.
 	AllowMissingPadding bool
 	// ReadRefusal makes the error that a refused read returns. Where it is nil a read returns the
-	// library's own, a [*SyntaxError] or a [*ConstraintError].
+	// library's own, a [*SyntaxError] or a [*ConstraintError]. One that holds a nil pointer is the
+	// caller's, and is called as Go calls a method of a nil pointer; a panic in it is the caller's.
 	ReadRefusal ReadRefusal
 	// WriteRefusal makes the error that a refused write returns. Where it is nil a write returns
-	// the library's own, a [*SyntaxError] or a [*ConstraintError].
+	// the library's own, a [*SyntaxError] or a [*ConstraintError]. One that holds a nil pointer is
+	// the caller's, as a ReadRefusal's is.
 	WriteRefusal WriteRefusal
 }
 

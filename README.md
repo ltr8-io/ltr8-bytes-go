@@ -337,7 +337,8 @@ where a read or a write refuses: never by a `TryParse`, a check, a count, or a r
 succeeds. Each answers an error and never a value; a nil error panics. The library's own errors are
 what a format of a nil refusal returns, and a caller that answers some kinds itself makes the
 library's for the rest, `&octets.SyntaxError{Reason: reason, Index: index}`, since their fields are
-exported.
+exported. A refusal that is a nil pointer is the caller's, not the library's: its method is called
+as Go calls a method of a nil pointer, and a panic in it is the caller's.
 
 ```go
 format, err := octets.NewFormat(octets.Options{Length: new(int64(4)), ReadRefusal: tagged{"key"}})
@@ -468,6 +469,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzParse -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run '^TestAFormatIsSafeForConcurrentUse$' .  # one format shared
 GOARCH=386 go test ./...         # where an int has 32 bits; it runs on x86 alone
 go test -run '^$' -bench .       # the times and allocations of the section What it costs
 ```

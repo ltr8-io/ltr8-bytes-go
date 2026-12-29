@@ -51,6 +51,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzParse -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run '^TestAFormatIsSafeForConcurrentUse$' .  # one format shared
 GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
 ```
 
@@ -183,12 +184,13 @@ Each is easy to break silently; the test that holds it is named.
   (`TestNothingOfTheCallerIsKept`), and its accessors make it again
   (`TestTheAccessorsMakeTheFormatAgain`). A read of octets keeps nothing of the array, and a write
   changes nothing of its destination below its length (`TestAReadKeepsNothingOfTheArray`). What a
-  caller hands is not trusted: no octets, a nil array, a text that is no UTF-8, an error made by a
-  struct literal and a refusal that is a nil pointer each answer as the read or the write does,
-  and none panics (`TestWhatACallerHandsIsNotTrusted`).
+  caller hands is not trusted: no octets, a nil array, a text that is no UTF-8 and an error made
+  by a struct literal each answer as the read or the write does, and none panics. A refusal that
+  is a nil pointer is the caller's, and is called as Go calls a method of one; a panic in it is
+  the caller's (`TestWhatACallerHandsIsNotTrusted`).
 - **A format is safe for concurrent use**: goroutines that share one, of a caller's refusals among
-  them, answer what one alone does, and `go test -race` finds nothing; two formats of the same
-  options are two pointers (`TestAFormatIsSafeForConcurrentUse`).
+  them, answer what one alone does, and the race detector, a step of CI on each Go, finds nothing;
+  two formats of the same options are two pointers (`TestAFormatIsSafeForConcurrentUse`).
 - **The checks do no refusal's work**: `Valid`, `ValidRange`, `ValidBytes`, `Writable` and
   `WritableString` answer true exactly where the read or the write answers, over generated texts,
   octets and options, and allocate nothing
