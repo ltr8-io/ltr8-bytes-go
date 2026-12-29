@@ -16,9 +16,9 @@ var benchSizes = []struct {
 	n    int
 }{{"1KiB", 1 << 10}, {"16MiB", defMax}, {"128MiB", topMax}}
 
-func parserFor(b *testing.B, encoding octets.Encoding, n int) octets.Parser {
+func parserFor(b *testing.B, encoding octets.Encoding, n int) *octets.Format {
 	b.Helper()
-	parser, err := octets.NewParser(encoding, octets.ParserOptions{MaxLength: new(max(n, 1))})
+	parser, err := newFormat(encoding, octets.Options{MaxLength: new(int64(max(n, 1)))})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func BenchmarkParse(b *testing.B) {
 				for i := range raw {
 					raw[i] = byte(i * 31)
 				}
-				text := encoding.Text(raw)
+				text := textOf(encoding, raw)
 				parser := parserFor(b, encoding, size.n)
 				b.SetBytes(int64(len(text)))
 				b.ReportAllocs()
@@ -68,16 +68,41 @@ func BenchmarkValid(b *testing.B) {
 	}
 }
 
-// BenchmarkText writes the octets, which is not limited.
-func BenchmarkText(b *testing.B) {
+// BenchmarkAppend writes the octets, of a format whose MaxLength is their number, into a
+// destination that has room, so that the write is timed and no allocation.
+func BenchmarkAppend(b *testing.B) {
 	for _, encoding := range octets.Encodings() {
 		for _, size := range benchSizes {
 			b.Run(fmt.Sprintf("%d/%s", encoding, size.name), func(b *testing.B) {
 				raw := make([]byte, size.n)
+				format := parserFor(b, encoding, size.n)
+				dst := make([]byte, 0, 2*size.n+8)
 				b.SetBytes(int64(size.n))
 				b.ReportAllocs()
 				for b.Loop() {
-					_ = encoding.Text(raw)
+					if _, err := format.Append(dst, raw); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkParseInto reads a text into a destination that has room, which allocates nothing.
+func BenchmarkParseInto(b *testing.B) {
+	for _, encoding := range octets.Encodings() {
+		for _, size := range benchSizes {
+			b.Run(fmt.Sprintf("%d/%s", encoding, size.name), func(b *testing.B) {
+				text := textOfZeros(encoding, size.n)
+				format := parserFor(b, encoding, size.n)
+				dst := make([]byte, size.n)
+				b.SetBytes(int64(len(text)))
+				b.ReportAllocs()
+				for b.Loop() {
+					if _, err := format.ParseInto(dst, text); err != nil {
+						b.Fatal(err)
+					}
 				}
 			})
 		}
@@ -101,7 +126,7 @@ func BenchmarkRefused(b *testing.B) {
 		n, n32 := len(whole), len(whole32)
 		for _, tc := range []struct {
 			name   string
-			parser octets.Parser
+			parser *octets.Format
 			text   string
 			reason octets.Reason // "" for a refusal by the options.
 			index  int
@@ -142,5 +167,37 @@ func BenchmarkRefused(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// BenchmarkTheCountOfARefusal reads texts of 179 MB, the length of base64's greatest, that
+// Standard refuses for its MaxLength: the refusal states the octets the text holds, so it counts
+// the text's code points whole, at a cost that turns on what the text is made of. The rate is of
+// the text's bytes.
+func BenchmarkTheCountOfARefusal(b *testing.B) {
+	n := len(textOfZeros(octets.Base64, topMax))
+	mixed := "\u00e9\u20ac\U0001F600" // Characters of two, three and four octets.
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{"ASCII", strings.Repeat("A", n)},
+		{"characters of two to four octets", strings.Repeat(mixed, n/len(mixed))},
+		{"ill-formed octets", strings.Repeat("\xff", n)},
+	} {
+		_, err := octets.Standard.Parse(tc.text)
+		if refused, ok := errors.AsType[*octets.ConstraintError](err); !ok ||
+			refused.Constraint != octets.ConstraintMaxLength {
+			b.Fatalf("%s: %v, want a refusal for the MaxLength", tc.name, err)
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(int64(len(tc.text)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := octets.Standard.Parse(tc.text); err == nil {
+					b.Fatal("read")
+				}
+			}
+		})
 	}
 }

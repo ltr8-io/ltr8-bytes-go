@@ -3,8 +3,9 @@
 A Go package, `octets`, that reads and writes base64, base64url, base32 and base16, as RFC 4648
 defines them, strictly, and holds a read to a number of octets.
 
-`encoding.go` holds the `Encoding` and the write, `parse.go` the strict scan, the count and the
-decoders, `errors.go` the refusals, and `parser.go` the options and the `Parser`. Its one dependency
+`format.go` holds the `Format`, its options, its reads and writes and the caller's refusals,
+`encoding.go` the `Encoding` and the write of octets, `parse.go` the strict scan, the count and the
+decoders, over a `string` or a `[]byte` alike, and `errors.go` the refusals. Its one dependency
 is ltr8-unicode-units 1.0.1, for the count of code points: the value is the language's own, a
 `[]byte` for the octets and a `string` for the text, and the package never hands a read to the
 standard library's decoders, which skip a line break and take more than RFC 4648's text. It writes
@@ -50,6 +51,7 @@ go mod tidy -diff
 go vet ./...
 go test ./...
 go test -run '^$' -fuzz FuzzParse -fuzztime 30s -fuzzminimizetime 10x .
+go test -race -run '^TestAFormatIsSafeForConcurrentUse$' .  # one format shared
 GOARCH=386 go test ./...           # where an int has 32 bits; it runs on x86 alone
 ```
 
@@ -130,7 +132,11 @@ Each is easy to break silently; the test that holds it is named.
 
 - **Every case of the hub's suite runs and passes**, but the 64 of a lone surrogate (`TestHub`).
   The port declares that it lacks `lone_surrogates`: its text is bytes, and a lone surrogate has
-  none. It has `octets`, since a string holds any octets, and runs those 555. The three bytes of
+  none. It has `octets`, since a string holds any octets and the reads of a `[]byte` take them,
+  and runs those 755, and `allow_missing_padding`, and runs those 927. Each case is asked of every
+  read, whole, of a range and of octets, quiet, as the text, into an array, by a value function,
+  and of `AppendString`, of the format of its options and of the standard format where it sets
+  none, and an accepted text's octets are written back by the format. The three bytes of
   U+FFFD count as a lone surrogate does, and the 64 cases are asked with them, and pass
   (`TestWhatLooksLikeALoneSurrogate`). The counts are asserted, by family, by format and in all,
   and against the hub's README; the suite is at its pin (`TestTheSuiteIsAtItsPin`); a suite that is
@@ -146,25 +152,64 @@ Each is easy to break silently; the test that holds it is named.
 - **The length counts code points and an index counts bytes.** Each maximal subpart of an
   ill-formed sequence is one character, in a text that is no UTF-8, and the length is judged before
   any character (`TestLengthCountsCodePointsAndAnIndexCountsBytes`, `TestBytesThatAreNoUTF8`,
-  `TestTheSecondReadingCountsCodePointsAsTheLibraryDoes`). A limit counts code points and not bytes,
-  at the limit and either side, for a character of each width and each subpart
-  (`TestALimitCountsCodePointsAndNotBytes`). A byte that follows whole quanta of
+  `TestTheSecondReadingCountsCodePointsAsTheLibraryDoes`). An index and a count past a character
+  beyond U+FFFF and a part that is no UTF-8 are exact in every form, and a caller's refusal is
+  handed them (`TestAnIndexAndACountPastACharacterBeyondUFFFFAndOctetsThatAreNoUTF8`). A limit
+  counts code points and not bytes, at the limit and either side, for a character of each width
+  and each subpart (`TestALimitCountsCodePointsAndNotBytes`). A byte that follows whole quanta of
   base64 is a character of the next quantum and not the end of the text
   (`TestAByteAfterWholeQuantaIsNotTheEnd`).
 - **The default is 16 MiB of octets and the upper bound 128 MiB**, for each encoding, and one octet
-  more is refused (`TestTheDefaultAndTheUpperBound`). A `Length` needs no `MaxLength`
+  more is refused; a `Length` with no `MaxLength` admits up to 128 MiB, past which a text is refused
+  for the `MaxLength`. Each size the hub's `docs/adding-a-port.md` states is read and written, or
+  refused with its constraint, its count and its bound, in each format, through every read and
+  write (`TestTheSizesTheHubStates`). A `Length` needs no `MaxLength`
   (`TestALengthNeedsNoMaxLength`).
+- **`AllowMissingPadding` reads a base64 or base64url text whose last quantum is short of its
+  padding, and only that**, by the hub's table, in every form, and is refused for base32 and base16
+  (`TestMissingPadding`, `TestOptions`, `TestHub`); a second reading of the hub's rules holds it
+  (`TestMissingPaddingAgainstASecondReading`, `FuzzParse`).
 - **The options are judged first, from the code points the text holds**, and a text that they admit
   whatever it holds is not read for them (`TestJudgeTextAnswersWhatTheExactCountDoes`,
   `TestTheCountOfEachSizeAndPadding`). A text that they
   refuse is refused for that, whatever else is wrong with it (`TestHub`).
 - **The option named is the first of `MinLength`, `MaxLength` and `Length` that the number breaks**
   (`TestWhichOptionRefuses`). A `*ConstraintError` holds that option's figure as `Bound`, and a
-  refusal of a read is a `ParserError` (`TestBoundAndParserError`).
-- **Options that admit nothing make no parser**, each message compared whole, each rule broken
-  alone (`TestOptions`). The `Parser` beside the error is the zero one, which panics where it reads
-  (`TestOptions`, `TestZeroValues`). A parser keeps none of the caller's pointers
-  (`TestNothingOfTheCallerIsKept`).
+  refusal of a read is a `ParserError` (`TestBoundAndParserError`). Its `Count` is the octets the
+  text's code points say it holds, of a read in every form and of `AppendString`, and of `Append`
+  the octets' number (`TestALengthRefusalHoldsItsCountAndBound`).
+- **Options that admit nothing make no format**, each message compared whole, each rule broken
+  alone (`TestOptions`). The `*Format` beside the error is nil, and the zero `Format` panics in each
+  of its methods (`TestOptions`, `TestZeroValues`). A format keeps none of the caller's pointers
+  (`TestNothingOfTheCallerIsKept`), and its accessors make it again
+  (`TestTheAccessorsMakeTheFormatAgain`). A read of octets keeps nothing of the array, and a write
+  changes nothing of its destination below its length (`TestAReadKeepsNothingOfTheArray`). What a
+  caller hands is not trusted: no octets, a nil array, a text that is no UTF-8 and an error made
+  by a struct literal each answer as the read or the write does, and none panics. A refusal that
+  is a nil pointer is the caller's, and is called as Go calls a method of one; a panic in it is
+  the caller's (`TestWhatACallerHandsIsNotTrusted`).
+- **A format is safe for concurrent use**: goroutines that share one, of a caller's refusals among
+  them, answer what one alone does, and the race detector, a step of CI on each Go, finds nothing;
+  two formats of the same options are two pointers (`TestAFormatIsSafeForConcurrentUse`).
+- **The checks do no refusal's work**: `Valid`, `ValidRange`, `ValidBytes`, `Writable` and
+  `WritableString` answer true exactly where the read or the write answers, over generated texts,
+  octets and options, and allocate nothing
+  (`TestTheChecksAnswerExactlyWhereTheReadsAndWritesDo`).
+- **A caller's refusal is handed what the shape says**: a read's the very string and its range, an
+  index from the text's start, a write's the text and never the octets, a write's length no text
+  (`TestACallersRefusalIsHandedWhatItSays`, `TestARefusalIsHandedTheVeryText`). It is called only
+  where a read or a write refuses (`TestTheQuietReadsCallNoRefusal`), and a nil error from it
+  panics (`TestARefusalThatAnswersNilPanics`).
+- **The write rule**: what a format writes its read reads back as the same octets, a write is held
+  to the lengths as a read is, and a text is written where it is read and refused alike; a refused
+  write leaves the destination as it was (`TestTheWriteRule`, `TestAWritesRefusalIsTheReads`).
+- **A read into the caller's array writes nothing of a text refused, and panics before writing for
+  an array too short** (`TestAReadIntoTheCallersArray`). `Count` answers the octets of every text
+  read (`TestCount`). A range out of the text panics with the library's message before any octet
+  is read, and a range of octets past `len` and within `cap` among it
+  (`TestARangeOutOfTheTextPanics`, `TestARangePastTheLengthOfAnArrayPanics`).
+- **One read and one write of each shape**, so that a caller binds by signature
+  (`tie/tie_test.go`).
 - **A text that the options admit is not read for them, beyond its length and its last six bytes**,
   whatever the encoding: a text of n bytes holds n/4 code points at least and n at most. A text that
   one refuses is counted once, for the number the refusal states, and so is one near a limit. The
@@ -185,11 +230,12 @@ Each is easy to break silently; the test that holds it is named.
   (`TestTheCountOfTheGreatestSize`).
 - **A refusal allocates its error alone, over a text of any length**: the text is scanned whole
   before the octets are made (`TestARefusalOverALongTextAllocatesItsErrorAlone`). **`Valid`,
-  `Violation` and a parse of the empty text allocate nothing**, and a parse of any other makes
-  the octets once (`TestNoReadAllocatesWhereItNeedNot`). A check of a short text held as bytes
-  allocates nothing (`TestValidOfShortBytesAllocatesNothing`). **A write allocates the text once, at
-  every size, and nothing for no octets**, and is the host's text for every length to 5,000
-  (`TestTextAllocatesTheTextAlone`, `TestTextIsTheHostsForEveryLength`).
+  `Writable`, `Count`, `ParseString`, `ParseInto` and a parse of the empty text allocate
+  nothing**, and a parse of any other makes the octets once (`TestNoReadAllocatesWhereItNeedNot`).
+  A check, a count and a read into an array of a text held as bytes allocate nothing
+  (`TestValidOfShortBytesAllocatesNothing`). **A write allocates the text once, at every size, and
+  nothing for no octets or into a destination that has room**, and is the host's text for every
+  length to 5,000 (`TestAppendAllocatesTheTextAlone`, `TestTextIsTheHostsForEveryLength`).
 - **The octets are exactly their number and are the caller's**: no capacity beyond them, nothing
   shared with another read, `nil` beside a refusal and empty, not `nil`, for the empty text
   (`TestTheOctetsAreAnExactCopy`, `TestTheEmptyTextIsNoOctets`, `TestHub`).
@@ -205,9 +251,7 @@ Each is easy to break silently; the test that holds it is named.
   the text** (`TestErrorsHoldNoText`). A refusal is the `*SyntaxError` or the `*ConstraintError`
   itself, never wrapped (`TestErrorsAreFoundByType`).
 - **An encoding is named as the suite names it** (`TestEncodingNames`).
-- **A value that is no encoding panics**: `Encoding(0)`, an encoding past the four and the zero
-  `Parser` panic with a message that is compared, and no other value does (`TestZeroValues`).
-- **`Encodings()` is a new slice each time** (`TestEncodings`). **A `Parser` cannot be compared
+- **`Encodings()` is a new slice each time** (`TestEncodings`). **A `Format` cannot be compared
   with `==`** (`TestWhatCannotBeCompared`).
 - **The public surface is what `docs/surface.md` lists, and each name is documented**
   (`TestThePublicSurface`), by kind as well: the types are their own, an error is a pointer's, and

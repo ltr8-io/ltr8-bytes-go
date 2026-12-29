@@ -12,7 +12,7 @@ import (
 // maximum of 0 refuses every text with a number above 0, and states it. A text that holds no octet
 // is not refused, and answers 0.
 func exact(s *spec, text string) int {
-	count, _, constraint := s.judgeText(text, limits{0, 0, -1})
+	count, _, constraint := judgeText(s, text, limits{0, 0, -1})
 	if constraint == "" {
 		return 0
 	}
@@ -68,15 +68,15 @@ func TestJudgeTextAnswersWhatTheExactCountDoes(t *testing.T) {
 		for _, l := range all {
 			for _, text := range texts {
 				characters := units.CodePointsInString(text)
-				pad := s.padding(text)
+				pad := padding(s, text)
 				want := s.octetsOf(characters, pad)
-				count, counted, constraint := s.judgeText(text, l)
+				count, counted, constraint := judgeText(s, text, l)
 				if counted != -1 && counted != characters {
 					t.Fatalf("%d, %v, %q: counts %d code points, want %d", encoding, l, text, counted, characters)
 				}
 				// The refusal takes the code points that judgeText counted and counts none again.
-				r1, i1, n1 := s.refusal(text, counted)
-				r2, i2, n2 := s.refusal(text, -1)
+				r1, i1, n1 := refusal(s, text, counted, false)
+				r2, i2, n2 := refusal(s, text, -1, false)
 				if r1 != r2 || i1 != i2 || n1 != n2 || r1 == ReasonLength && n1 != characters {
 					t.Fatalf("%d, %q: %s %d %d from the count, %s %d %d without",
 						encoding, text, r1, i1, n1, r2, i2, n2)
@@ -96,7 +96,7 @@ func TestJudgeTextAnswersWhatTheExactCountDoes(t *testing.T) {
 // the line of scan64Quantum that follows the loop is not reached by one.
 func TestTheScanPassesTextsOfWholeQuanta(t *testing.T) {
 	for _, text := range []string{"AAAA", "AA==", "AAA=", "AAAAAAAA", "AAAAAA=="} {
-		if reason, index := Base64.spec().scanText(text); reason != "" {
+		if reason, index := scanText(Base64.spec(), text); reason != "" {
 			t.Errorf("%q: %s at %d", text, reason, index)
 		}
 	}
@@ -112,3 +112,6 @@ func TestTheCountOfTheGreatestSize(t *testing.T) {
 		}
 	}
 }
+
+// defaultLimits are the limits of a format of no option.
+var defaultLimits = limits{0, defaultMaxLength, -1}

@@ -15,69 +15,79 @@ import (
 )
 
 // Every refusal of options is compared whole, once for each rule, and each rule is broken alone.
-// The Parser beside any of them is the zero one, which has no encoding, and the error is the
-// library's own and neither of the errors of a text.
+// The Format beside any of them is nil, and the error is the library's own and neither of the
+// errors of a text.
 func TestOptions(t *testing.T) {
 	const above = "octets: %s is %d, above 134217728"
 	const below = "octets: %s is %d, below 0"
 	for _, tc := range []struct {
 		name     string
 		encoding octets.Encoding
-		options  octets.ParserOptions
+		options  octets.Options
 		want     string // "" where the options make a parser.
 	}{
-		{"no encoding", 0, octets.ParserOptions{}, "octets: 0 is no encoding"},
-		{"an encoding past the four", 5, octets.ParserOptions{}, "octets: 5 is no encoding"},
-		{"an encoding of 255", 255, octets.ParserOptions{Length: new(1)}, "octets: 255 is no encoding"},
-		{"MinLength below 0", octets.Base64, octets.ParserOptions{MinLength: new(-1)}, fmt.Sprintf(below, "MinLength", -1)},
-		{"MaxLength below 0", octets.Base64, octets.ParserOptions{MaxLength: new(-1)}, fmt.Sprintf(below, "MaxLength", -1)},
-		{"Length below 0", octets.Base64, octets.ParserOptions{Length: new(-5)}, fmt.Sprintf(below, "Length", -5)},
-		{"MinLength above 128 MiB", octets.Base32, octets.ParserOptions{MinLength: new(topMax + 1)}, fmt.Sprintf(above, "MinLength", topMax+1)},
-		{"MaxLength above 128 MiB", octets.Base32, octets.ParserOptions{MaxLength: new(topMax + 1)}, fmt.Sprintf(above, "MaxLength", topMax+1)},
-		{"Length above 128 MiB", octets.Base16, octets.ParserOptions{Length: new(topMax + 1)}, fmt.Sprintf(above, "Length", topMax+1)},
-		{"MinLength above MaxLength", octets.Base16, octets.ParserOptions{MinLength: new(5), MaxLength: new(4)},
+		{"an encoding past the four", 5, octets.Options{}, "octets: 5 is no encoding"},
+		{"an encoding of 255", 255, octets.Options{Length: new(int64(1))}, "octets: 255 is no encoding"},
+		{"MinLength below 0", octets.Base64, octets.Options{MinLength: new(int64(-1))}, fmt.Sprintf(below, "MinLength", -1)},
+		{"MaxLength below 0", octets.Base64, octets.Options{MaxLength: new(int64(-1))}, fmt.Sprintf(below, "MaxLength", -1)},
+		{"Length below 0", octets.Base64, octets.Options{Length: new(int64(-5))}, fmt.Sprintf(below, "Length", -5)},
+		{"MinLength above 128 MiB", octets.Base32, octets.Options{MinLength: new(int64(topMax + 1))}, fmt.Sprintf(above, "MinLength", topMax+1)},
+		{"MaxLength above 128 MiB", octets.Base32, octets.Options{MaxLength: new(int64(topMax + 1))}, fmt.Sprintf(above, "MaxLength", topMax+1)},
+		{"Length above 128 MiB", octets.Base16, octets.Options{Length: new(int64(topMax + 1))}, fmt.Sprintf(above, "Length", topMax+1)},
+		{"MinLength above MaxLength", octets.Base16, octets.Options{MinLength: new(int64(5)), MaxLength: new(int64(4))},
 			"octets: MinLength is 5, above MaxLength, 4"},
-		{"MinLength above a MaxLength of 0", octets.Base16, octets.ParserOptions{MinLength: new(1), MaxLength: new(0)},
+		{"MinLength above a MaxLength of 0", octets.Base16, octets.Options{MinLength: new(int64(1)), MaxLength: new(int64(0))},
 			"octets: MinLength is 1, above MaxLength, 0"},
-		{"MinLength above the default", octets.Base64URL, octets.ParserOptions{MinLength: new(defMax + 1)},
+		{"MinLength above the default", octets.Base64URL, octets.Options{MinLength: new(int64(defMax + 1))},
 			"octets: MinLength is 16777217, above the 16777216 that a text may hold where neither MaxLength nor Length is set"},
-		{"Length below MinLength", octets.Base64, octets.ParserOptions{MinLength: new(3), Length: new(2)},
+		{"Length below MinLength", octets.Base64, octets.Options{MinLength: new(int64(3)), Length: new(int64(2))},
 			"octets: Length is 2, below MinLength, 3"},
-		{"Length above MaxLength", octets.Base64, octets.ParserOptions{MaxLength: new(3), Length: new(4)},
+		{"Length above MaxLength", octets.Base64, octets.Options{MaxLength: new(int64(3)), Length: new(int64(4))},
 			"octets: Length is 4, above MaxLength, 3"},
-		{"Length above a MaxLength of 0", octets.Base64, octets.ParserOptions{MaxLength: new(0), Length: new(1)},
+		{"Length above a MaxLength of 0", octets.Base64, octets.Options{MaxLength: new(int64(0)), Length: new(int64(1))},
 			"octets: Length is 1, above MaxLength, 0"},
-		{"the first fault is the encoding's", 9, octets.ParserOptions{MinLength: new(-1)}, "octets: 9 is no encoding"},
-		{"the first fault of the options is MinLength's", octets.Base64, octets.ParserOptions{
-			MinLength: new(-1), MaxLength: new(-2), Length: new(-3)}, fmt.Sprintf(below, "MinLength", -1)},
-		{"then MaxLength's", octets.Base64, octets.ParserOptions{MaxLength: new(topMax + 1), Length: new(-3)},
+		{"the first fault is the encoding's", 9, octets.Options{MinLength: new(int64(-1)), AllowMissingPadding: true},
+			"octets: 9 is no encoding"},
+		{"AllowMissingPadding of base32", octets.Base32, octets.Options{AllowMissingPadding: true},
+			"octets: AllowMissingPadding is an option of base64 and base64url, and base32 does not take it"},
+		{"AllowMissingPadding of base16", octets.Base16, octets.Options{AllowMissingPadding: true},
+			"octets: AllowMissingPadding is an option of base64 and base64url, and base16 does not take it"},
+		{"then AllowMissingPadding's", octets.Base16, octets.Options{AllowMissingPadding: true, MinLength: new(int64(-1))},
+			"octets: AllowMissingPadding is an option of base64 and base64url, and base16 does not take it"},
+		{"the first fault of the options is MinLength's", octets.Base64, octets.Options{
+			MinLength: new(int64(-1)), MaxLength: new(int64(-2)), Length: new(int64(-3))}, fmt.Sprintf(below, "MinLength", -1)},
+		{"then MaxLength's", octets.Base64, octets.Options{MaxLength: new(int64(topMax + 1)), Length: new(int64(-3))},
 			fmt.Sprintf(above, "MaxLength", topMax+1)},
-		{"a range before the order of the options", octets.Base64, octets.ParserOptions{
-			MinLength: new(9), MaxLength: new(8), Length: new(topMax + 1)}, fmt.Sprintf(above, "Length", topMax+1)},
+		{"a range before the order of the options", octets.Base64, octets.Options{
+			MinLength: new(int64(9)), MaxLength: new(int64(8)), Length: new(int64(topMax + 1))}, fmt.Sprintf(above, "Length", topMax+1)},
 		// What is admitted.
-		{"nothing", octets.Base64, octets.ParserOptions{}, ""},
-		{"a Length of 0", octets.Base16, octets.ParserOptions{Length: new(0)}, ""},
-		{"a MaxLength of 0", octets.Base16, octets.ParserOptions{MaxLength: new(0)}, ""},
-		{"a MinLength of 0", octets.Base16, octets.ParserOptions{MinLength: new(0)}, ""},
-		{"all three at 0", octets.Base32, octets.ParserOptions{MinLength: new(0), MaxLength: new(0), Length: new(0)}, ""},
-		{"the upper bound of each", octets.Base64, octets.ParserOptions{MinLength: new(topMax), MaxLength: new(topMax), Length: new(topMax)}, ""},
-		{"a Length of 20 MiB alone", octets.Base64, octets.ParserOptions{Length: new(20 * mib)}, ""},
+		{"nothing", octets.Base64, octets.Options{}, ""},
+		{"no encoding, which is base64", 0, octets.Options{}, ""},
+		{"AllowMissingPadding of base64", octets.Base64, octets.Options{AllowMissingPadding: true}, ""},
+		{"AllowMissingPadding of base64url", octets.Base64URL, octets.Options{AllowMissingPadding: true}, ""},
+		{"AllowMissingPadding of no encoding", 0, octets.Options{AllowMissingPadding: true}, ""},
+		{"a Length of 0", octets.Base16, octets.Options{Length: new(int64(0))}, ""},
+		{"a MaxLength of 0", octets.Base16, octets.Options{MaxLength: new(int64(0))}, ""},
+		{"a MinLength of 0", octets.Base16, octets.Options{MinLength: new(int64(0))}, ""},
+		{"all three at 0", octets.Base32, octets.Options{MinLength: new(int64(0)), MaxLength: new(int64(0)), Length: new(int64(0))}, ""},
+		{"the upper bound of each", octets.Base64, octets.Options{MinLength: new(int64(topMax)), MaxLength: new(int64(topMax)), Length: new(int64(topMax))}, ""},
+		{"a Length of 20 MiB alone", octets.Base64, octets.Options{Length: new(int64(20 * mib))}, ""},
 		{"a MinLength of 20 MiB with a MaxLength of as much", octets.Base64,
-			octets.ParserOptions{MinLength: new(20 * mib), MaxLength: new(20 * mib)}, ""},
+			octets.Options{MinLength: new(int64(20 * mib)), MaxLength: new(int64(20 * mib))}, ""},
 		{"a MinLength of 20 MiB with a Length of as much", octets.Base64,
-			octets.ParserOptions{MinLength: new(20 * mib), Length: new(20 * mib)}, ""},
-		{"a MinLength of the default", octets.Base64, octets.ParserOptions{MinLength: new(defMax)}, ""},
-		{"a MinLength equal to the MaxLength", octets.Base64, octets.ParserOptions{MinLength: new(7), MaxLength: new(7)}, ""},
-		{"a Length within both", octets.Base64, octets.ParserOptions{MinLength: new(2), MaxLength: new(9), Length: new(5)}, ""},
-		{"a Length at each end", octets.Base64, octets.ParserOptions{MinLength: new(5), MaxLength: new(5), Length: new(5)}, ""},
+			octets.Options{MinLength: new(int64(20 * mib)), Length: new(int64(20 * mib))}, ""},
+		{"a MinLength of the default", octets.Base64, octets.Options{MinLength: new(int64(defMax))}, ""},
+		{"a MinLength equal to the MaxLength", octets.Base64, octets.Options{MinLength: new(int64(7)), MaxLength: new(int64(7))}, ""},
+		{"a Length within both", octets.Base64, octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(9)), Length: new(int64(5))}, ""},
+		{"a Length at each end", octets.Base64, octets.Options{MinLength: new(int64(5)), MaxLength: new(int64(5)), Length: new(int64(5))}, ""},
 	} {
-		parser, err := octets.NewParser(tc.encoding, tc.options)
+		parser, err := newFormat(tc.encoding, tc.options)
 		if tc.want == "" {
 			if err != nil {
 				t.Errorf("%s: %v", tc.name, err)
 			}
-			if reflect.DeepEqual(parser, octets.Parser{}) {
-				t.Errorf("%s: the parser is the zero one", tc.name)
+			if parser == nil {
+				t.Errorf("%s: no format", tc.name)
 			}
 			continue
 		}
@@ -90,10 +100,8 @@ func TestOptions(t *testing.T) {
 		if _, ok := err.(*octets.ConstraintError); ok {
 			t.Errorf("%s: the refusal of options is a ConstraintError", tc.name)
 		}
-		// The Parser beside an error is the zero one, which holds no encoding and so no options
-		// of its own, and refuses to read.
-		if !reflect.DeepEqual(parser, octets.Parser{}) {
-			t.Errorf("%s: the parser beside the error is not the zero one", tc.name)
+		if parser != nil {
+			t.Errorf("%s: a format beside the error", tc.name)
 		}
 	}
 }
@@ -102,40 +110,40 @@ func TestOptions(t *testing.T) {
 // first of the three that a count breaks is the one named.
 func TestWhichOptionRefuses(t *testing.T) {
 	for _, tc := range []struct {
-		options octets.ParserOptions
+		options octets.Options
 		count   int
 		want    octets.Constraint
 	}{
-		{octets.ParserOptions{MinLength: new(3)}, 2, octets.ConstraintMinLength},
-		{octets.ParserOptions{MinLength: new(3)}, 3, ""},
-		{octets.ParserOptions{MaxLength: new(3)}, 3, ""},
-		{octets.ParserOptions{MaxLength: new(3)}, 4, octets.ConstraintMaxLength},
-		{octets.ParserOptions{MaxLength: new(0)}, 0, ""},
-		{octets.ParserOptions{MaxLength: new(0)}, 1, octets.ConstraintMaxLength},
-		{octets.ParserOptions{Length: new(3)}, 2, octets.ConstraintLength},
-		{octets.ParserOptions{Length: new(3)}, 3, ""},
-		{octets.ParserOptions{Length: new(3)}, 4, octets.ConstraintLength},
-		{octets.ParserOptions{Length: new(0)}, 0, ""},
-		{octets.ParserOptions{Length: new(0)}, 1, octets.ConstraintLength},
-		{octets.ParserOptions{}, 0, ""},
-		{octets.ParserOptions{}, defMax, ""},
-		{octets.ParserOptions{}, defMax + 1, octets.ConstraintMaxLength},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5)}, 1, octets.ConstraintMinLength},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5)}, 6, octets.ConstraintMaxLength},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}, 3, octets.ConstraintLength},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}, 4, ""},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}, 1, octets.ConstraintMinLength},
-		{octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}, 6, octets.ConstraintMaxLength},
-		{octets.ParserOptions{MinLength: new(2), Length: new(4)}, defMax + 1, octets.ConstraintLength},
-		{octets.ParserOptions{Length: new(defMax + 1)}, defMax + 1, ""},
-		{octets.ParserOptions{MinLength: new(defMax + 2), MaxLength: new(topMax)}, defMax + 1, octets.ConstraintMinLength},
+		{octets.Options{MinLength: new(int64(3))}, 2, octets.ConstraintMinLength},
+		{octets.Options{MinLength: new(int64(3))}, 3, ""},
+		{octets.Options{MaxLength: new(int64(3))}, 3, ""},
+		{octets.Options{MaxLength: new(int64(3))}, 4, octets.ConstraintMaxLength},
+		{octets.Options{MaxLength: new(int64(0))}, 0, ""},
+		{octets.Options{MaxLength: new(int64(0))}, 1, octets.ConstraintMaxLength},
+		{octets.Options{Length: new(int64(3))}, 2, octets.ConstraintLength},
+		{octets.Options{Length: new(int64(3))}, 3, ""},
+		{octets.Options{Length: new(int64(3))}, 4, octets.ConstraintLength},
+		{octets.Options{Length: new(int64(0))}, 0, ""},
+		{octets.Options{Length: new(int64(0))}, 1, octets.ConstraintLength},
+		{octets.Options{}, 0, ""},
+		{octets.Options{}, defMax, ""},
+		{octets.Options{}, defMax + 1, octets.ConstraintMaxLength},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5))}, 1, octets.ConstraintMinLength},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5))}, 6, octets.ConstraintMaxLength},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5)), Length: new(int64(4))}, 3, octets.ConstraintLength},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5)), Length: new(int64(4))}, 4, ""},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5)), Length: new(int64(4))}, 1, octets.ConstraintMinLength},
+		{octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5)), Length: new(int64(4))}, 6, octets.ConstraintMaxLength},
+		{octets.Options{MinLength: new(int64(2)), Length: new(int64(4))}, defMax + 1, octets.ConstraintLength},
+		{octets.Options{Length: new(int64(defMax + 1))}, defMax + 1, ""},
+		{octets.Options{MinLength: new(int64(defMax + 2)), MaxLength: new(int64(topMax))}, defMax + 1, octets.ConstraintMinLength},
 	} {
-		parser, err := octets.NewParser(octets.Base16, tc.options)
+		parser, err := newFormat(octets.Base16, tc.options)
 		if err != nil {
 			t.Fatalf("%s: %v", describe(tc.options), err)
 		}
 		raw := make([]byte, tc.count)
-		got, ok := parser.Violation(raw)
+		got, ok := violation(parser, raw)
 		if got != tc.want || ok != (tc.want != "") {
 			t.Errorf("%s, %d octets: Violation is %q, %v, want %q", describe(tc.options), tc.count, got, ok, tc.want)
 		}
@@ -147,7 +155,7 @@ func TestWhichOptionRefuses(t *testing.T) {
 			}
 			continue
 		}
-		if refused, ok := err.(*octets.ConstraintError); !ok || refused.Constraint != tc.want || refused.Count != tc.count {
+		if refused, ok := err.(*octets.ConstraintError); !ok || refused.Constraint != tc.want || refused.Count != int64(tc.count) {
 			t.Errorf("%s, %d octets: %v, want %s", describe(tc.options), tc.count, err, tc.want)
 		}
 	}
@@ -156,13 +164,13 @@ func TestWhichOptionRefuses(t *testing.T) {
 // A parser keeps none of the caller's pointers: a number changed after the parser was made, or a
 // pointer made nil, changes no answer. And it changes none of the caller's octets.
 func TestNothingOfTheCallerIsKept(t *testing.T) {
-	min, max, length := 1, 6, 3
-	parser, err := octets.NewParser(octets.Base16, octets.ParserOptions{MinLength: &min, MaxLength: &max, Length: &length})
+	min, max, length := int64(1), int64(6), int64(3)
+	parser, err := newFormat(octets.Base16, octets.Options{MinLength: &min, MaxLength: &max, Length: &length})
 	if err != nil {
 		t.Fatal(err)
 	}
 	min, max, length = 0, 0, 0
-	options := octets.ParserOptions{MinLength: &min}
+	options := octets.Options{MinLength: &min}
 	options.MinLength, options.MaxLength, options.Length = nil, nil, nil
 	if _, err := parser.Parse("000000"); err != nil {
 		t.Errorf("a number changed after the parser was made changes its answer: %v", err)
@@ -172,9 +180,9 @@ func TestNothingOfTheCallerIsKept(t *testing.T) {
 	}
 	raw := []byte{1, 2, 3}
 	before := bytes.Clone(raw)
-	parser.Violation(raw)
+	violation(parser, raw)
 	for _, encoding := range octets.Encodings() {
-		_ = encoding.Text(raw)
+		_ = textOf(encoding, raw)
 	}
 	if !bytes.Equal(raw, before) {
 		t.Errorf("the caller's octets are now %v", raw)
@@ -187,42 +195,67 @@ func TestNothingOfTheCallerIsKept(t *testing.T) {
 	}
 }
 
-// The zero values: no encoding refuses to read and to write, by a panic whose text is compared, a
-// zero Parser panics in each of its reads, and the parser of no option reads as the encoding does.
+// The zero values: the zero Format panics in each of its methods, by a panic whose text is
+// compared, and the format of no option but the encoding reads as the standard format does.
 func TestZeroValues(t *testing.T) {
 	panics := func(f func()) (message string) {
 		defer func() { message = fmt.Sprint(recover()) }()
 		f()
 		return "no panic"
 	}
-	for _, tc := range []struct {
-		name string
-		f    func()
-		want string
-	}{
-		{"Parse of no encoding", func() { _, _ = octets.Encoding(0).Parse("") }, "octets: 0 is no encoding"},
-		{"Valid of no encoding", func() { octets.Encoding(0).Valid("") }, "octets: 0 is no encoding"},
-		{"Text of no encoding", func() { octets.Encoding(0).Text(nil) }, "octets: 0 is no encoding"},
-		{"Parse of the fifth", func() { _, _ = octets.Encoding(5).Parse("AAAA") }, "octets: 5 is no encoding"},
-		{"Text of the 200th", func() { octets.Encoding(200).Text([]byte{1}) }, "octets: 200 is no encoding"},
-		{"Parse of the zero Parser", func() { _, _ = octets.Parser{}.Parse("") }, "octets: 0 is no encoding"},
-		{"Valid of the zero Parser", func() { octets.Parser{}.Valid("") }, "octets: 0 is no encoding"},
-		{"Violation of the zero Parser", func() { octets.Parser{}.Violation(nil) }, "octets: 0 is no encoding"},
+	const want = "octets: the zero Format reads and writes nothing; NewFormat makes one"
+	zero := new(octets.Format)
+	for name, f := range map[string]func(){
+		"Parse":               func() { _, _ = zero.Parse("") },
+		"ParseRange":          func() { _, _ = zero.ParseRange("", 0, 0) },
+		"ParseBytes":          func() { _, _ = zero.ParseBytes(nil, 0, 0) },
+		"TryParse":            func() { _, _ = zero.TryParse("") },
+		"TryParseRange":       func() { _, _ = zero.TryParseRange("", 0, 0) },
+		"TryParseBytes":       func() { _, _ = zero.TryParseBytes(nil, 0, 0) },
+		"ParseString":         func() { _, _ = zero.ParseString("") },
+		"ParseStringRange":    func() { _, _ = zero.ParseStringRange("", 0, 0) },
+		"ParseStringBytes":    func() { _, _ = zero.ParseStringBytes(nil, 0, 0) },
+		"TryParseString":      func() { _, _ = zero.TryParseString("") },
+		"TryParseStringRange": func() { _, _ = zero.TryParseStringRange("", 0, 0) },
+		"TryParseStringBytes": func() { _, _ = zero.TryParseStringBytes(nil, 0, 0) },
+		"Valid":               func() { zero.Valid("") },
+		"ValidRange":          func() { zero.ValidRange("", 0, 0) },
+		"ValidBytes":          func() { zero.ValidBytes(nil, 0, 0) },
+		"ParseInto":           func() { _, _ = zero.ParseInto(nil, "") },
+		"ParseIntoRange":      func() { _, _ = zero.ParseIntoRange(nil, "", 0, 0) },
+		"ParseIntoBytes":      func() { _, _ = zero.ParseIntoBytes(nil, nil, 0, 0) },
+		"TryParseInto":        func() { _, _ = zero.TryParseInto(nil, "") },
+		"TryParseIntoRange":   func() { _, _ = zero.TryParseIntoRange(nil, "", 0, 0) },
+		"TryParseIntoBytes":   func() { _, _ = zero.TryParseIntoBytes(nil, nil, 0, 0) },
+		"Count":               func() { zero.Count("") },
+		"CountRange":          func() { zero.CountRange("", 0, 0) },
+		"CountBytes":          func() { zero.CountBytes(nil, 0, 0) },
+		"ParseValue":          func() { _, _ = octets.ParseValue(zero, "", bytes.Clone) },
+		"TryParseValue":       func() { _, _ = octets.TryParseValue(zero, "", bytes.Clone) },
+		"Append":              func() { _, _ = zero.Append(nil, nil) },
+		"AppendString":        func() { _, _ = zero.AppendString(nil, "") },
+		"Writable":            func() { zero.Writable(nil) },
+		"WritableString":      func() { zero.WritableString("") },
+		"Encoding":            func() { zero.Encoding() },
+		"MinLength":           func() { zero.MinLength() },
+		"MaxLength":           func() { zero.MaxLength() },
+		"Length":              func() { zero.Length() },
+		"AllowMissingPadding": func() { zero.AllowMissingPadding() },
 	} {
-		if got := panics(tc.f); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		if got := panics(f); got != want {
+			t.Errorf("%s of the zero Format: %q, want %q", name, got, want)
 		}
 	}
 	for _, encoding := range octets.Encodings() {
-		parser, err := octets.NewParser(encoding, octets.ParserOptions{})
+		parser, err := newFormat(encoding, octets.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, text := range []string{"", textOfZeros(encoding, 1), textOfZeros(encoding, 7), "!", textOfZeros(encoding, 7) + "="} {
-			want, wantErr := encoding.Parse(text)
+			want, wantErr := standard(encoding).Parse(text)
 			got, err := parser.Parse(text)
 			if !bytes.Equal(got, want) || (got == nil) != (want == nil) || fmt.Sprint(err) != fmt.Sprint(wantErr) ||
-				parser.Valid(text) != encoding.Valid(text) {
+				parser.Valid(text) != standard(encoding).Valid(text) {
 				t.Errorf("%d, %q: the parser of no option reads %x, %v, and the encoding %x, %v", encoding, text, got, err, want, wantErr)
 			}
 		}
@@ -231,24 +264,24 @@ func TestZeroValues(t *testing.T) {
 
 func TestTheEmptyTextIsNoOctets(t *testing.T) {
 	for _, encoding := range octets.Encodings() {
-		got, err := encoding.Parse("")
+		got, err := standard(encoding).Parse("")
 		if err != nil || got == nil || len(got) != 0 {
 			t.Errorf("%d: %#v, %v", encoding, got, err)
 		}
-		if !encoding.Valid("") || encoding.Text(nil) != "" || encoding.Text([]byte{}) != "" {
+		if !standard(encoding).Valid("") || textOf(encoding, nil) != "" || textOf(encoding, []byte{}) != "" {
 			t.Errorf("%d: the empty text", encoding)
 		}
 		for _, tc := range []struct {
-			options octets.ParserOptions
+			options octets.Options
 			want    octets.Constraint
 		}{
-			{octets.ParserOptions{MaxLength: new(0)}, ""},
-			{octets.ParserOptions{Length: new(0)}, ""},
-			{octets.ParserOptions{MinLength: new(0)}, ""},
-			{octets.ParserOptions{MinLength: new(1)}, octets.ConstraintMinLength},
-			{octets.ParserOptions{Length: new(1)}, octets.ConstraintLength},
+			{octets.Options{MaxLength: new(int64(0))}, ""},
+			{octets.Options{Length: new(int64(0))}, ""},
+			{octets.Options{MinLength: new(int64(0))}, ""},
+			{octets.Options{MinLength: new(int64(1))}, octets.ConstraintMinLength},
+			{octets.Options{Length: new(int64(1))}, octets.ConstraintLength},
 		} {
-			parser, err := octets.NewParser(encoding, tc.options)
+			parser, err := newFormat(encoding, tc.options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -297,26 +330,26 @@ func TestWriting(t *testing.T) {
 	}
 	for encoding, texts := range want {
 		for i, vector := range vectors {
-			if got := encoding.Text([]byte(vector)); got != texts[i] {
+			if got := textOf(encoding, []byte(vector)); got != texts[i] {
 				t.Errorf("%d, %q: %q, want %q", encoding, vector, got, texts[i])
 			}
-			if back, err := encoding.Parse(texts[i]); err != nil || string(back) != vector {
+			if back, err := standard(encoding).Parse(texts[i]); err != nil || string(back) != vector {
 				t.Errorf("%d, %q: %q, %v", encoding, texts[i], back, err)
 			}
 		}
 	}
-	if got := octets.Base64.Text([]byte{0xfb, 0xff, 0xbf}); got != "+/+/" {
+	if got := textOf(octets.Base64, []byte{0xfb, 0xff, 0xbf}); got != "+/+/" {
 		t.Errorf("base64: %q", got)
 	}
-	if got := octets.Base64URL.Text([]byte{0xfb, 0xff, 0xbf}); got != "-_-_" {
+	if got := textOf(octets.Base64URL, []byte{0xfb, 0xff, 0xbf}); got != "-_-_" {
 		t.Errorf("base64url: %q", got)
 	}
-	if got := octets.Base16.Text([]byte{0xab, 0xCD}); got != "abcd" {
+	if got := textOf(octets.Base16, []byte{0xab, 0xCD}); got != "abcd" {
 		t.Errorf("base16: %q", got)
 	}
 	// Either case of base16 is read, mixed too, and base32 is upper case alone.
 	for _, text := range []string{"abcd", "ABCD", "aBcD", "AbCd"} {
-		if got, err := octets.Base16.Parse(text); err != nil || !bytes.Equal(got, []byte{0xab, 0xcd}) {
+		if got, err := octets.StandardBase16.Parse(text); err != nil || !bytes.Equal(got, []byte{0xab, 0xcd}) {
 			t.Errorf("%q: %x, %v", text, got, err)
 		}
 	}
@@ -325,11 +358,11 @@ func TestWriting(t *testing.T) {
 	}
 	// Writing is not limited: a text of more than the default is written, and read under a limit.
 	raw := make([]byte, defMax+1)
-	text := octets.Base64.Text(raw)
-	if _, err := octets.Base64.Parse(text); err == nil {
+	text := textOf(octets.Base64, raw)
+	if _, err := octets.Standard.Parse(text); err == nil {
 		t.Error("a text of more than the default is read by default")
 	}
-	parser, err := octets.NewParser(octets.Base64, octets.ParserOptions{MaxLength: new(defMax + 1)})
+	parser, err := newFormat(octets.Base64, octets.Options{MaxLength: new(int64(defMax + 1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,13 +382,13 @@ func TestARangeOfALargerText(t *testing.T) {
 		{octets.Base64, "A=AA"}, {octets.Base32, "MZXW6YQ="}, {octets.Base32, "MZXW6YQ=="}, {octets.Base16, "666g"},
 		{octets.Base16, "0"}, {octets.Base64, "AAAA\U0001F600AAA"},
 	} {
-		want, wantErr := tc.encoding.Parse(tc.text)
+		want, wantErr := standard(tc.encoding).Parse(tc.text)
 		for _, around := range [][2]string{{"", ""}, {"=", "="}, {"AAAA", "AAAA"}, {"\U000000e9", "\U000000e9"}, {"\n", " "}} {
 			larger := around[0] + tc.text + around[1]
 			slice := larger[len(around[0]) : len(larger)-len(around[1])]
-			got, err := tc.encoding.Parse(slice)
+			got, err := standard(tc.encoding).Parse(slice)
 			if !bytes.Equal(got, want) || fmt.Sprint(err) != fmt.Sprint(wantErr) ||
-				tc.encoding.Valid(slice) != (wantErr == nil) {
+				standard(tc.encoding).Valid(slice) != (wantErr == nil) {
 				t.Errorf("%q within %q: %x, %v, want %x, %v", tc.text, larger, got, err, want, wantErr)
 			}
 			if refused, ok := err.(*octets.SyntaxError); ok {
@@ -382,10 +415,10 @@ func TestTheNamesAreTheSuites(t *testing.T) {
 		}
 	}
 	// The constraint's text is the option's field, so that a caller finds the field by it.
-	fields := reflect.TypeFor[octets.ParserOptions]()
+	fields := reflect.TypeFor[octets.Options]()
 	for _, constraint := range []octets.Constraint{octets.ConstraintMinLength, octets.ConstraintMaxLength, octets.ConstraintLength} {
 		if _, ok := fields.FieldByName(string(constraint)); !ok {
-			t.Errorf("no field %s of ParserOptions", constraint)
+			t.Errorf("no field %s of Options", constraint)
 		}
 	}
 	if strings.ToUpper(string(octets.ReasonLength)) != string(octets.ReasonLength) {
@@ -394,8 +427,8 @@ func TestTheNamesAreTheSuites(t *testing.T) {
 }
 
 func TestWhatCannotBeCompared(t *testing.T) {
-	if reflect.TypeFor[octets.Parser]().Comparable() {
-		t.Error("two Parsers can be compared with ==")
+	if reflect.TypeFor[octets.Format]().Comparable() {
+		t.Error("two Formats can be compared with ==")
 	}
 }
 
@@ -429,7 +462,7 @@ func TestTextIsTheHostsForEveryLength(t *testing.T) {
 	}
 	for _, encoding := range octets.Encodings() {
 		for n := range len(raw) + 1 {
-			got := encoding.Text(raw[:n])
+			got := textOf(encoding, raw[:n])
 			if want := host[encoding](raw[:n]); got != want {
 				t.Fatalf("%v, %d octets: %q, want %q", encoding, n, got, want)
 			}
@@ -437,19 +470,25 @@ func TestTextIsTheHostsForEveryLength(t *testing.T) {
 	}
 }
 
-// A write makes the text once and nothing else: one allocation at every size, and none for no
-// octets. A text that is grown by appending, cloned, or made from a copy of the octets costs more.
-func TestTextAllocatesTheTextAlone(t *testing.T) {
-	var sink string
+// A write makes the text once and nothing else: one allocation at every size where the destination
+// has no room, none for no octets, and none where it has room. A text that is grown by appending,
+// cloned, or made from a copy of the octets costs more.
+func TestAppendAllocatesTheTextAlone(t *testing.T) {
+	var sink []byte
 	for _, encoding := range octets.Encodings() {
+		f := widest(encoding)
 		for _, n := range []int{0, 1, 2, 3, 5, 100, 511, 512, 513, 639, 640, 641, 767, 768, 769, 1000, 5000, 100000} {
 			raw := make([]byte, n)
 			want := 1.0
 			if n == 0 {
 				want = 0
 			}
-			if got := testing.AllocsPerRun(20, func() { sink = encoding.Text(raw) }); got != want {
+			if got := testing.AllocsPerRun(20, func() { sink, _ = f.Append(nil, raw) }); got != want {
 				t.Errorf("%v, %d octets: %v allocations, want %v", encoding, n, got, want)
+			}
+			room := make([]byte, 0, 2*n+8)
+			if got := testing.AllocsPerRun(20, func() { sink, _ = f.Append(room, raw) }); got != 0 {
+				t.Errorf("%v, %d octets into room: %v allocations", encoding, n, got)
 			}
 		}
 	}
@@ -459,17 +498,17 @@ func TestTextAllocatesTheTextAlone(t *testing.T) {
 // A ConstraintError holds the figure its count was held to, as Bound, and is a ParserError beside
 // a SyntaxError.
 func TestBoundAndParserError(t *testing.T) {
-	both := octets.ParserOptions{MinLength: new(2), MaxLength: new(5), Length: new(4)}
+	both := octets.Options{MinLength: new(int64(2)), MaxLength: new(int64(5)), Length: new(int64(4))}
 	for _, tc := range []struct {
-		options octets.ParserOptions
+		options octets.Options
 		count   int
 		bound   int
 	}{
 		{both, 1, 2}, {both, 6, 5}, {both, 3, 4},
-		{octets.ParserOptions{}, defMax + 1, defMax},
-		{octets.ParserOptions{MaxLength: new(0)}, 1, 0},
+		{octets.Options{}, defMax + 1, defMax},
+		{octets.Options{MaxLength: new(int64(0))}, 1, 0},
 	} {
-		parser, err := octets.NewParser(octets.Base16, tc.options)
+		parser, err := newFormat(octets.Base16, tc.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -478,11 +517,11 @@ func TestBoundAndParserError(t *testing.T) {
 		if !errors.As(err, &refusal) {
 			t.Fatalf("%s, %d octets: %v is no ParserError", describe(tc.options), tc.count, err)
 		}
-		if c, ok := refusal.(*octets.ConstraintError); !ok || c.Bound != tc.bound {
+		if c, ok := refusal.(*octets.ConstraintError); !ok || c.Bound != int64(tc.bound) {
 			t.Errorf("%s, %d octets: %#v, want Bound %d", describe(tc.options), tc.count, refusal, tc.bound)
 		}
 	}
-	_, err := octets.Base16.Parse("zz")
+	_, err := octets.StandardBase16.Parse("zz")
 	var refusal octets.ParserError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("%v", err)

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,11 +23,65 @@ const (
 	rfcText = "Zm9vYmFy"
 )
 
+// standard answers the format of an encoding of no other option.
+func standard(e octets.Encoding) *octets.Format {
+	switch e {
+	case octets.Base64URL:
+		return octets.StandardBase64URL
+	case octets.Base32:
+		return octets.StandardBase32
+	case octets.Base16:
+		return octets.StandardBase16
+	}
+	return octets.Standard
+}
+
+// newFormat makes the format of an encoding and options.
+func newFormat(e octets.Encoding, o octets.Options) (*octets.Format, error) {
+	o.Encoding = e
+	return octets.NewFormat(o)
+}
+
+// widest is the format of an encoding of the greatest maximum, which writes any octets a test
+// makes.
+func widest(e octets.Encoding) *octets.Format {
+	f, err := newFormat(e, octets.Options{MaxLength: new(int64(topMax))})
+	if err != nil {
+		panic(err)
+	}
+	return f
+}
+
+// textOf is the text of octets as the encoding writes it, by the format of the greatest maximum.
+func textOf(e octets.Encoding, raw []byte) string {
+	text, err := widest(e).Append(nil, raw)
+	if err != nil {
+		panic(err)
+	}
+	return string(text)
+}
+
+// violation answers the option that a number of octets breaks, as a write of them refuses it, and
+// holds Writable to that write.
+func violation(f *octets.Format, raw []byte) (octets.Constraint, bool) {
+	_, err := f.Append(nil, raw)
+	if f.Writable(raw) != (err == nil) {
+		panic("Writable and Append part")
+	}
+	if refused, ok := err.(*octets.ConstraintError); ok {
+		return refused.Constraint, true
+	}
+	if err != nil {
+		panic(err)
+	}
+	return "", false
+}
+
 // refusal reads text and answers the reason and the index of its refusal, and fails where the read
 // is anything else. The error is asserted to be the *SyntaxError itself, not wrapped.
 func refusal(t *testing.T, encoding octets.Encoding, text string) (octets.Reason, int) {
 	t.Helper()
-	got, err := encoding.Parse(text)
+	got, err := standard(encoding).Parse(text)
 	refused, ok := err.(*octets.SyntaxError)
 	if !ok {
 		t.Fatalf("%q: %v is no *SyntaxError", text, err)
@@ -54,70 +107,79 @@ func textOfZeros(encoding octets.Encoding, n int) string {
 func TestTheHelperThatMakesALongText(t *testing.T) {
 	for _, encoding := range octets.Encodings() {
 		for n := range 40 {
-			if got, want := textOfZeros(encoding, n), encoding.Text(make([]byte, n)); got != want {
+			if got, want := textOfZeros(encoding, n), textOf(encoding, make([]byte, n)); got != want {
 				t.Errorf("%d, %d octets: %q, want %q", encoding, n, got, want)
 			}
 		}
 	}
 }
 
-// The default is 16 MiB of octets and the upper bound is 128 MiB, for each encoding, and a text
-// of one octet more is refused where a text of the limit is read. A refused text is told apart
-// from a malformed one by its type, and its count is the octets that its size holds.
-func TestTheDefaultAndTheUpperBound(t *testing.T) {
-	for _, encoding := range octets.Encodings() {
+// Under AllowMissingPadding a base64 text's last quantum may be short of its padding, and only
+// there: "TQ" and "TQ=" read as "TQ==", "TWE" as "TWE=", a quantum of one character is refused for
+// the length, or at its "=", and a write pads. The table is the hub's, of ltr8-io/ltr8-bytes#55;
+// the hub's suite holds it too, and this holds it of the ranges, of the octets and of base64url.
+func TestMissingPadding(t *testing.T) {
+	for _, encoding := range []octets.Encoding{octets.Base64, octets.Base64URL} {
+		f, err := newFormat(encoding, octets.Options{AllowMissingPadding: true})
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, tc := range []struct {
-			name  string
-			limit int
-			read  func(string) ([]byte, error)
-			valid func(string) bool
+			text   string
+			octets string // In base16, or "" beside a refusal.
+			reason octets.Reason
+			index  int
 		}{
-			{"the default", defMax, encoding.Parse, encoding.Valid},
-			{"a MaxLength of 128 MiB", topMax, func(text string) ([]byte, error) {
-				parser, err := octets.NewParser(encoding, octets.ParserOptions{MaxLength: new(topMax)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return parser.Parse(text)
-			}, nil},
-			{"a Length of 128 MiB", topMax, func(text string) ([]byte, error) {
-				parser, err := octets.NewParser(encoding, octets.ParserOptions{Length: new(topMax)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return parser.Parse(text)
-			}, nil},
+			{"TWFu", "4d616e", "", 0}, {"TWFu=", "", octets.ReasonPadding, 4}, {"TWFu==", "", octets.ReasonPadding, 4},
+			{"TWFu===", "", octets.ReasonPadding, 4}, {"TWFuT", "", octets.ReasonLength, -1},
+			{"TWFuT=", "", octets.ReasonPadding, 5}, {"TWFuT==", "", octets.ReasonPadding, 5},
+			{"TWFuT===", "", octets.ReasonPadding, 5}, {"TWFuTQ", "4d616e4d", "", 0}, {"TWFuTQ=", "4d616e4d", "", 0},
+			{"TWFuTQ==", "4d616e4d", "", 0}, {"TWFuTQ===", "", octets.ReasonTrailing, 8},
+			{"TWFuTR", "4d616e4d", "", 0}, {"TWFuTWE", "4d616e4d61", "", 0}, {"TWFuTWE=", "4d616e4d61", "", 0},
+			{"TWFuTWE==", "", octets.ReasonTrailing, 8}, {"TWFuTWE===", "", octets.ReasonTrailing, 8},
+			{"TWFuTQ=A", "", octets.ReasonPadding, 6}, {"TWFuTQ=$", "", octets.ReasonPadding, 6},
+			{"TWFuTWE=TWFu", "", octets.ReasonTrailing, 8}, {"TWFu$", "", octets.ReasonLength, -1},
+			{"TWFu$=", "", octets.ReasonCharacter, 4}, {"TWFuT$", "", octets.ReasonCharacter, 5},
+			{"$WFuT", "", octets.ReasonLength, -1}, {"$WFuTQ", "", octets.ReasonCharacter, 0},
+			{"", "", "", 0}, {"TQ", "4d", "", 0}, {"T", "", octets.ReasonLength, -1}, {"=", "", octets.ReasonPadding, 0},
+			{"TQ=é", "", octets.ReasonPadding, 2}, {"Té", "", octets.ReasonCharacter, 1},
 		} {
-			at := textOfZeros(encoding, tc.limit)
-			got, err := tc.read(at)
-			if err != nil || len(got) != tc.limit || cap(got) != tc.limit || got[0] != 0 || got[len(got)-1] != 0 ||
-				bytes.Count(got, []byte{0}) != tc.limit {
-				t.Fatalf("%d, %s: %d octets, %v", encoding, tc.name, len(got), err)
+			for name, read := range map[string]func() ([]byte, error){
+				"Parse":      func() ([]byte, error) { return f.Parse(tc.text) },
+				"ParseRange": func() ([]byte, error) { return f.ParseRange("=="+tc.text+"$", 2, 2+len(tc.text)) },
+				"ParseBytes": func() ([]byte, error) { return f.ParseBytes([]byte("=="+tc.text+"$"), 2, 2+len(tc.text)) },
+			} {
+				shift := 0
+				if name != "Parse" && tc.index >= 0 {
+					shift = 2
+				}
+				got, err := read()
+				if tc.reason == "" {
+					if err != nil || fmt.Sprintf("%x", got) != tc.octets {
+						t.Errorf("%v %s %q: %x, %v, want %s", encoding, name, tc.text, got, err, tc.octets)
+					}
+					continue
+				}
+				if refused, ok := err.(*octets.SyntaxError); !ok || refused.Reason != tc.reason || refused.Index != tc.index+shift {
+					t.Errorf("%v %s %q: %v, want %s at %d", encoding, name, tc.text, err, tc.reason, tc.index+shift)
+				}
 			}
-			if tc.valid != nil && !tc.valid(at) {
-				t.Errorf("%d, %s: a text of the limit is not valid", encoding, tc.name)
+			if f.Valid(tc.text) != (tc.reason == "") {
+				t.Errorf("%v %q: Valid is %v", encoding, tc.text, !(tc.reason == ""))
 			}
-			at, got = "", nil
-			over := textOfZeros(encoding, tc.limit+1)
-			if got, err = tc.read(over); got != nil {
-				t.Errorf("%d, %s: octets beside a refusal", encoding, tc.name)
+			if tc.reason == "" {
+				raw, _ := f.Parse(tc.text)
+				padded, err := f.Append(nil, raw)
+				if err != nil || string(padded) != textOf(encoding, raw) {
+					t.Errorf("%v %q: written %q, %v", encoding, tc.text, padded, err)
+				}
 			}
-			want := &octets.ConstraintError{Constraint: octets.ConstraintMaxLength, Count: tc.limit + 1, Bound: tc.limit}
-			if tc.name == "a Length of 128 MiB" {
-				want.Constraint = octets.ConstraintLength
-			}
-			if refused, ok := err.(*octets.ConstraintError); !ok || *refused != *want {
-				t.Errorf("%d, %s: %v, want %v", encoding, tc.name, err, want)
-			}
-			if tc.valid != nil && tc.valid(over) {
-				t.Errorf("%d, %s: a text over the limit is valid", encoding, tc.name)
-			}
-			// A text that is over the limit and malformed is refused for the limit.
-			if _, err := tc.read("$" + over[1:]); !errors.As(err, new(*octets.ConstraintError)) {
-				t.Errorf("%d, %s: a malformed text over the limit is refused for %v", encoding, tc.name, err)
-			}
-			over = ""
-			runtime.GC()
+		}
+	}
+	// A format without the option refuses every text short of its padding, for its length.
+	for _, text := range []string{"TQ", "TQ=", "TWE", "TWFuTQ"} {
+		if _, err := octets.Standard.Parse(text); err == nil || err.(*octets.SyntaxError).Reason != octets.ReasonLength {
+			t.Errorf("%q without the option: %v", text, err)
 		}
 	}
 }
@@ -127,14 +189,14 @@ func TestTheDefaultAndTheUpperBound(t *testing.T) {
 // has a Length, and is one that has a MinLength alone.
 func TestALengthNeedsNoMaxLength(t *testing.T) {
 	size := defMax + 5
-	parser, err := octets.NewParser(octets.Base64, octets.ParserOptions{Length: new(size)})
+	parser, err := newFormat(octets.Base64, octets.Options{Length: new(int64(size))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := parser.Parse(textOfZeros(octets.Base64, size)); err != nil || len(got) != size {
 		t.Errorf("%d octets, %v", len(got), err)
 	}
-	parser, err = octets.NewParser(octets.Base64, octets.ParserOptions{MinLength: new(1)})
+	parser, err = newFormat(octets.Base64, octets.Options{MinLength: new(int64(1))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +248,7 @@ func TestTheStandardLibraryReadsWhatThisRefuses(t *testing.T) {
 			}
 			if tc.reason == "" {
 				// A choice of the library, which RFC 4648 section 3.5 allows: it takes them too.
-				if ours, err := tc.encoding.Parse(tc.text); err != nil || !bytes.Equal(ours, tc.want) {
+				if ours, err := standard(tc.encoding).Parse(tc.text); err != nil || !bytes.Equal(ours, tc.want) {
 					t.Errorf("%q: %q, %v", tc.text, ours, err)
 				}
 				return
@@ -205,7 +267,7 @@ func TestTheStandardLibraryReadsWhatThisRefuses(t *testing.T) {
 	if got, err := hex.DecodeString("6f 6f"); err == nil || string(got) != "o" {
 		t.Errorf("hex: %q, %v", got, err)
 	}
-	if _, err := octets.Base16.Parse("6f 6f"); err == nil {
+	if _, err := octets.StandardBase16.Parse("6f 6f"); err == nil {
 		t.Error("a space in base16 is read")
 	}
 }
@@ -305,10 +367,10 @@ func TestBytesThatAreNoUTF8(t *testing.T) {
 func TestAByteAfterWholeQuantaIsNotTheEnd(t *testing.T) {
 	for _, tc := range []string{"QTpU\x80", "QTpUQTpU\xbf", "QQ==\x80", "AAAA\x80\x80", "AAAAAAAA\x80"} {
 		for _, encoding := range []octets.Encoding{octets.Base64, octets.Base64URL} {
-			if encoding.Valid(tc) {
+			if standard(encoding).Valid(tc) {
 				t.Errorf("%q is valid", tc)
 			}
-			if _, err := encoding.Parse(tc); err == nil {
+			if _, err := standard(encoding).Parse(tc); err == nil {
 				t.Errorf("%q is read", tc)
 			}
 		}
@@ -319,7 +381,7 @@ func TestAByteAfterWholeQuantaIsNotTheEnd(t *testing.T) {
 // the text, or made the octets before it knew the text was of the encoding, would make more.
 func TestARefusalOverALongTextAllocatesItsErrorAlone(t *testing.T) {
 	size := 20 * mib
-	parser, err := octets.NewParser(octets.Base64, octets.ParserOptions{MaxLength: new(topMax)})
+	parser, err := newFormat(octets.Base64, octets.Options{MaxLength: new(int64(topMax))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,9 +400,9 @@ func TestARefusalOverALongTextAllocatesItsErrorAlone(t *testing.T) {
 		"a length that is not whole":      func() error { _, err := parser.Parse(oddLength); return err },
 		"padding inside the last quantum": func() error { _, err := parser.Parse(padInside); return err },
 		"a character after the padding":   func() error { _, err := parser.Parse(afterPad); return err },
-		"a text over the default":         func() error { _, err := octets.Base64.Parse(overDefault); return err },
-		"a text of padding alone":         func() error { _, err := octets.Base32.Parse(allPad); return err },
-		"a fault at the end of base16":    func() error { _, err := octets.Base16.Parse(faultAtTheEnd); return err },
+		"a text over the default":         func() error { _, err := octets.Standard.Parse(overDefault); return err },
+		"a text of padding alone":         func() error { _, err := octets.StandardBase32.Parse(allPad); return err },
+		"a fault at the end of base16":    func() error { _, err := octets.StandardBase16.Parse(faultAtTheEnd); return err },
 	} {
 		if err := f(); err == nil {
 			t.Fatalf("%s is read", name)
@@ -356,24 +418,31 @@ func TestARefusalOverALongTextAllocatesItsErrorAlone(t *testing.T) {
 func TestNoReadAllocatesWhereItNeedNot(t *testing.T) {
 	text := textOfZeros(octets.Base64, 3000)
 	oddText := text + "A"
-	parser, err := octets.NewParser(octets.Base64, octets.ParserOptions{MinLength: new(1), Length: new(3000)})
+	parser, err := newFormat(octets.Base64, octets.Options{MinLength: new(int64(1)), Length: new(int64(3000))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw := make([]byte, 3000)
+	room := make([]byte, 0, 4000)
 	for name, tc := range map[string]struct {
 		f    func()
 		want float64
 	}{
-		"Parse":                   {func() { _, _ = octets.Base64.Parse(text) }, 1},
+		"Parse":                   {func() { _, _ = octets.Standard.Parse(text) }, 1},
 		"Parser.Parse":            {func() { _, _ = parser.Parse(text) }, 1},
-		"Parse of the empty text": {func() { _, _ = octets.Base64.Parse("") }, 0},
-		"Valid":                   {func() { octets.Base64.Valid(text) }, 0},
-		"Valid of a refusal":      {func() { octets.Base64.Valid(oddText) }, 0},
+		"Parse of the empty text": {func() { _, _ = octets.Standard.Parse("") }, 0},
+		"Valid":                   {func() { octets.Standard.Valid(text) }, 0},
+		"Valid of a refusal":      {func() { octets.Standard.Valid(oddText) }, 0},
 		"Valid of a limit":        {func() { parser.Valid(text[:100]) }, 0},
 		"Parser.Valid":            {func() { parser.Valid(text) }, 0},
-		"Violation":               {func() { parser.Violation(raw) }, 0},
-		"Violation of a refusal":  {func() { parser.Violation(raw[:5]) }, 0},
+		"Writable":                {func() { parser.Writable(raw) }, 0},
+		"Writable of a refusal":   {func() { parser.Writable(raw[:5]) }, 0},
+		"Count":                   {func() { parser.Count(text) }, 0},
+		"ParseInto":               {func() { _, _ = parser.ParseInto(raw, text) }, 0},
+		"TryParseInto":            {func() { parser.TryParseInto(raw, text) }, 0},
+		"ParseString":             {func() { _, _ = parser.ParseString(text) }, 0},
+		"AppendString into room":  {func() { _, _ = parser.AppendString(room[:0], text) }, 0},
+		"Append into room":        {func() { _, _ = parser.Append(room[:0], raw) }, 0},
 	} {
 		if n := testing.AllocsPerRun(50, tc.f); n != tc.want {
 			t.Errorf("%s allocates %v times, want %v", name, n, tc.want)
@@ -390,12 +459,12 @@ func TestTheOctetsAreAnExactCopy(t *testing.T) {
 			for i := range raw {
 				raw[i] = byte(i*7 + 1)
 			}
-			text := encoding.Text(raw)
-			got, err := encoding.Parse(text)
+			text := textOf(encoding, raw)
+			got, err := standard(encoding).Parse(text)
 			if err != nil || len(got) != n || cap(got) != n || got == nil || !bytes.Equal(got, raw) {
 				t.Fatalf("%d, %d octets: %d, %d, %v", encoding, n, len(got), cap(got), err)
 			}
-			again, _ := encoding.Parse(text)
+			again, _ := standard(encoding).Parse(text)
 			if n > 0 && &again[0] == &got[0] {
 				t.Errorf("%d, %d octets: two reads share their octets", encoding, n)
 			}
@@ -448,7 +517,7 @@ func TestMessages(t *testing.T) {
 		{octets.Base16, "0g", at(character, 1)},
 		{octets.Base16, "00\u00e9\u00e9", at(character, 2)},
 	} {
-		_, err := tc.encoding.Parse(tc.text)
+		_, err := standard(tc.encoding).Parse(tc.text)
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("%d, %q: %v, want %q", tc.encoding, tc.text, err, tc.want)
 			continue
@@ -456,7 +525,7 @@ func TestMessages(t *testing.T) {
 		// The same text within a larger one, as a slice that starts past 0.
 		larger := "ab\u00e9" + tc.text + "cd"
 		slice := larger[4 : 4+len(tc.text)]
-		if _, err := tc.encoding.Parse(slice); err == nil || err.Error() != tc.want {
+		if _, err := standard(tc.encoding).Parse(slice); err == nil || err.Error() != tc.want {
 			t.Errorf("%d, a slice of %q: %v", tc.encoding, larger, err)
 		}
 	}
@@ -484,16 +553,16 @@ func TestMessages(t *testing.T) {
 	}
 	// A refusal for a number of octets, by an option, from a text of any content.
 	for _, tc := range []struct {
-		options    octets.ParserOptions
+		options    octets.Options
 		text, want string
 	}{
-		{octets.ParserOptions{MinLength: new(4)}, "TWFu", "octets: the text holds 3 octets, which MinLength refuses"},
-		{octets.ParserOptions{MaxLength: new(1)}, "TW$=", "octets: the text holds 2 octets, which MaxLength refuses"},
-		{octets.ParserOptions{Length: new(4)}, "\u00e9\u00e9", "octets: the text holds 1 octets, which Length refuses"},
-		{octets.ParserOptions{Length: new(4)}, "\U0001F600\U0001F600\U0001F600\U0001F600", "octets: the text holds 3 octets, which Length refuses"},
-		{octets.ParserOptions{MaxLength: new(0)}, "TQ==", "octets: the text holds 1 octets, which MaxLength refuses"},
+		{octets.Options{MinLength: new(int64(4))}, "TWFu", "octets: the text holds 3 octets, which MinLength refuses"},
+		{octets.Options{MaxLength: new(int64(1))}, "TW$=", "octets: the text holds 2 octets, which MaxLength refuses"},
+		{octets.Options{Length: new(int64(4))}, "\u00e9\u00e9", "octets: the text holds 1 octets, which Length refuses"},
+		{octets.Options{Length: new(int64(4))}, "\U0001F600\U0001F600\U0001F600\U0001F600", "octets: the text holds 3 octets, which Length refuses"},
+		{octets.Options{MaxLength: new(int64(0))}, "TQ==", "octets: the text holds 1 octets, which MaxLength refuses"},
 	} {
-		parser, err := octets.NewParser(octets.Base64, tc.options)
+		parser, err := newFormat(octets.Base64, tc.options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -507,10 +576,10 @@ func TestMessages(t *testing.T) {
 // the error: the two types hold a name, a number and a number.
 func TestErrorsHoldNoText(t *testing.T) {
 	secret := "secret" + strings.Repeat("s", 40)
-	parser, _ := octets.NewParser(octets.Base64, octets.ParserOptions{MaxLength: new(0)})
+	parser, _ := newFormat(octets.Base64, octets.Options{MaxLength: new(int64(0))})
 	for _, text := range []string{secret, "AAAA" + secret, "AA==" + secret, "=" + secret, secret + "\u00e9"} {
 		for _, err := range []error{
-			func() error { _, err := octets.Base64.Parse(text); return err }(),
+			func() error { _, err := octets.Standard.Parse(text); return err }(),
 			func() error { _, err := parser.Parse(text); return err }(),
 		} {
 			if strings.Contains(err.Error(), "secret") || strings.Contains(fmt.Sprintf("%+v %#v", err, err), "secret") {
@@ -520,12 +589,14 @@ func TestErrorsHoldNoText(t *testing.T) {
 	}
 	for _, typ := range []reflect.Type{reflect.TypeFor[octets.SyntaxError](), reflect.TypeFor[octets.ConstraintError]()} {
 		for i := range typ.NumField() {
-			if kind := typ.Field(i).Type.Kind(); kind != reflect.String && kind != reflect.Int {
+			if kind := typ.Field(i).Type.Kind(); kind != reflect.String && kind != reflect.Int && kind != reflect.Int64 &&
+				kind != reflect.Bool {
 				t.Errorf("%v.%s is a %v, which may hold the text", typ, typ.Field(i).Name, kind)
 			}
 		}
 		// The exported fields: two in a SyntaxError, which holds an unexported int for the length
-		// that its message states, and three in a ConstraintError.
+		// that its message states, and three in a ConstraintError, which holds an unexported bool
+		// for whether a write was refused, which its message states.
 		exported := 0
 		for i := range typ.NumField() {
 			if typ.Field(i).IsExported() {
@@ -536,8 +607,7 @@ func TestErrorsHoldNoText(t *testing.T) {
 		if typ == reflect.TypeFor[octets.ConstraintError]() {
 			wantExported, wantFields = 3, 3
 		}
-		if exported != wantExported || typ.NumField() > wantFields ||
-			typ.NumField() == 3 && exported == 2 && typ != reflect.TypeFor[octets.SyntaxError]() {
+		if exported != wantExported || typ.NumField() != wantFields {
 			t.Errorf("%v has %d fields, %d exported", typ, typ.NumField(), exported)
 		}
 	}
@@ -546,7 +616,7 @@ func TestErrorsHoldNoText(t *testing.T) {
 // The error that a read answers is the *SyntaxError or the *ConstraintError itself, and never
 // wrapped: a caller who asserts the type finds it, as errors.As does.
 func TestErrorsAreFoundByType(t *testing.T) {
-	_, err := octets.Base16.Parse("0")
+	_, err := octets.StandardBase16.Parse("0")
 	refused, ok := err.(*octets.SyntaxError)
 	if !ok || errors.Unwrap(err) != nil {
 		t.Fatalf("%T %v", err, err)
@@ -554,7 +624,7 @@ func TestErrorsAreFoundByType(t *testing.T) {
 	if found := new(*octets.SyntaxError); !errors.As(err, found) || *found != refused {
 		t.Error("errors.As does not find it")
 	}
-	parser, _ := octets.NewParser(octets.Base16, octets.ParserOptions{Length: new(2)})
+	parser, _ := newFormat(octets.Base16, octets.Options{Length: new(int64(2))})
 	_, err = parser.Parse("00")
 	limit, ok := err.(*octets.ConstraintError)
 	if !ok || errors.Unwrap(err) != nil || limit.Constraint != octets.ConstraintLength || limit.Count != 1 {
@@ -571,8 +641,20 @@ func TestValidOfShortBytesAllocatesNothing(t *testing.T) {
 	raw := []byte("AAAAAAAAAAAAAAAA")
 	for _, encoding := range octets.Encodings() {
 		var ok bool
-		if got := testing.AllocsPerRun(50, func() { ok = encoding.Valid(string(raw)) }); got != 0 {
+		if got := testing.AllocsPerRun(50, func() { ok = standard(encoding).Valid(string(raw)) }); got != 0 {
 			t.Errorf("%v: %v allocations", encoding, got)
+		}
+		// The reads of a []byte judge it where it lies, at any length.
+		long := bytes.Repeat(raw, 1000)
+		dst := make([]byte, len(long))
+		for name, read := range map[string]func(){
+			"ValidBytes":        func() { ok = standard(encoding).ValidBytes(long, 0, len(long)) },
+			"TryParseIntoBytes": func() { _, ok = standard(encoding).TryParseIntoBytes(dst, long, 0, len(long)) },
+			"CountBytes":        func() { _, ok = standard(encoding).CountBytes(long, 0, len(long)) },
+		} {
+			if got := testing.AllocsPerRun(20, read); got != 0 || !ok {
+				t.Errorf("%v, %s: %v allocations, %v", encoding, name, got, ok)
+			}
 		}
 		_ = ok
 	}

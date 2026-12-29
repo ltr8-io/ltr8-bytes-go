@@ -176,8 +176,8 @@ var shapes = []octets.Encoding{octets.Base64, octets.Base64URL, octets.Base32, o
 // compare reads text both ways and says where they differ.
 func compare(encoding octets.Encoding, text string) error {
 	want := readSecond(encoding, text)
-	got, err := encoding.Parse(text)
-	if encoding.Valid(text) != want.ok {
+	got, err := standard(encoding).Parse(text)
+	if standard(encoding).Valid(text) != want.ok {
 		return fmt.Errorf("Valid is %v, want %v", !want.ok, want.ok)
 	}
 	if want.ok {
@@ -219,7 +219,7 @@ func randomText(r *rand.Rand, encoding octets.Encoding) string {
 		for i := range raw {
 			raw[i] = byte(r.Uint32())
 		}
-		text = encoding.Text(raw)
+		text = textOf(encoding, raw)
 		for range 1 + r.IntN(2) {
 			at := r.IntN(len(text) + 1)
 			switch r.IntN(4) {
@@ -258,6 +258,90 @@ func TestRandomTextsAgainstASecondReading(t *testing.T) {
 	// A run that read no text of the form would hold the library to nothing.
 	if accepted < 20000 {
 		t.Errorf("%d of the 240000 texts were of the form", accepted)
+	}
+}
+
+// shortForms are the forms of base64 and base64url under AllowMissingPadding, by the hub's README:
+// a last quantum of two characters and up to two "=", or of three and up to one.
+var shortForms = map[octets.Encoding]*regexp.Regexp{
+	octets.Base64:    regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}={0,2}|[A-Za-z0-9+/]{3}=?)?$`),
+	octets.Base64URL: regexp.MustCompile(`^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2}={0,2}|[A-Za-z0-9_-]{3}=?)?$`),
+}
+
+// readSecondMissing reads text as the hub's README says of AllowMissingPadding: the length refuses
+// only a text of 4n + 1 code points that does not end in "=", the form admits a last quantum short
+// of its padding, and a fault is found as without the option, from the left.
+func readSecondMissing(encoding octets.Encoding, text string) second {
+	if n := codePoints(text); n%4 == 1 && !strings.HasSuffix(text, "=") {
+		return second{reason: "LENGTH", index: -1}
+	}
+	if shortForms[encoding].MatchString(text) {
+		return second{ok: true, octets: bitsToOctets(text, spellings[encoding]), index: -1}
+	}
+	reason, index := fault(encoding, text, spellings[encoding])
+	return second{reason: reason, index: index}
+}
+
+// compareMissing reads text by a format of AllowMissingPadding and by the second reading of it.
+func compareMissing(f *octets.Format, text string) error {
+	want := readSecondMissing(f.Encoding(), text)
+	got, err := f.Parse(text)
+	if f.Valid(text) != want.ok {
+		return fmt.Errorf("Valid is %v, want %v", !want.ok, want.ok)
+	}
+	if want.ok {
+		if err != nil || !bytes.Equal(got, want.octets) {
+			return fmt.Errorf("read %x, %v, want %x", got, err, want.octets)
+		}
+		return nil
+	}
+	refusal, ok := err.(*octets.SyntaxError)
+	if !ok || string(refusal.Reason) != want.reason || refusal.Index != want.index {
+		return fmt.Errorf("%v, want %s at %d", err, want.reason, want.index)
+	}
+	return nil
+}
+
+// Texts of base64 and base64url, cut short of their padding at random as well, read under
+// AllowMissingPadding and by the second reading of it; and every short text over a small alphabet.
+func TestMissingPaddingAgainstASecondReading(t *testing.T) {
+	r := rand.New(rand.NewPCG(55, 4648))
+	accepted, short := 0, 0
+	for _, encoding := range []octets.Encoding{octets.Base64, octets.Base64URL} {
+		f, err := newFormat(encoding, octets.Options{AllowMissingPadding: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 60000 {
+			text := randomText(r, encoding)
+			if r.IntN(2) == 0 {
+				text = strings.TrimRight(text, "=") + strings.Repeat("=", r.IntN(2))
+			}
+			if err := compareMissing(f, text); err != nil {
+				t.Fatalf("%v, %q: %v", encoding, text, err)
+			}
+			if readSecondMissing(encoding, text).ok {
+				accepted++
+				if !readSecond(encoding, text).ok {
+					short++
+				}
+			}
+		}
+		var walk func(prefix string, depth int)
+		walk = func(prefix string, depth int) {
+			if err := compareMissing(f, prefix); err != nil {
+				t.Fatalf("%v, %q: %v", encoding, prefix, err)
+			}
+			if depth < 8 {
+				for _, piece := range []string{"A", "Q", "=", "$", "\u00e9"} {
+					walk(prefix+piece, depth+1)
+				}
+			}
+		}
+		walk("", 0)
+	}
+	if accepted < 20000 || short < 5000 {
+		t.Errorf("%d texts were of the form, %d of them short of their padding", accepted, short)
 	}
 }
 
@@ -312,11 +396,11 @@ func TestWrittenTextReadsBackAndIsTheStandardLibrarys(t *testing.T) {
 			octets.Base16:    hex.EncodeToString(raw),
 		} {
 			before := bytes.Clone(raw)
-			text := encoding.Text(raw)
+			text := textOf(encoding, raw)
 			if text != want || !bytes.Equal(raw, before) {
 				t.Fatalf("%d: %x is written %q, want %q", encoding, raw, text, want)
 			}
-			back, err := encoding.Parse(text)
+			back, err := standard(encoding).Parse(text)
 			if err != nil || !bytes.Equal(back, raw) || back == nil {
 				t.Fatalf("%d: %q reads %x, %v, want %x", encoding, text, back, err, raw)
 			}
@@ -332,18 +416,18 @@ func TestWrittenTextReadsBackAndIsTheStandardLibrarys(t *testing.T) {
 // named.
 func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
-	optionOf := func() *int {
+	optionOf := func() *int64 {
 		if r.IntN(3) == 0 {
 			return nil
 		}
-		return new([]int{0, 0, 1, 2, 3, 4, 5, 7, 8, 9, 16}[r.IntN(11)])
+		return new([]int64{0, 0, 1, 2, 3, 4, 5, 7, 8, 9, 16}[r.IntN(11)])
 	}
 	made, refused := 0, 0
 	for range 200000 {
 		encoding := shapes[r.IntN(len(shapes))]
 		text := randomText(r, encoding)
-		options := octets.ParserOptions{MinLength: optionOf(), MaxLength: optionOf(), Length: optionOf()}
-		parser, err := octets.NewParser(encoding, options)
+		options := octets.Options{MinLength: optionOf(), MaxLength: optionOf(), Length: optionOf()}
+		parser, err := newFormat(encoding, options)
 		wantMake := secondOptionsMake(options)
 		if (err == nil) != wantMake {
 			t.Fatalf("%+v: %v, want a parser: %v", describe(options), err, wantMake)
@@ -358,7 +442,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 		valid := parser.Valid(text)
 		if want := secondJudge(options, count); want != "" {
 			constraint, ok := err.(*octets.ConstraintError)
-			if !ok || string(constraint.Constraint) != want || constraint.Count != count || got != nil || valid {
+			if !ok || string(constraint.Constraint) != want || constraint.Count != int64(count) || got != nil || valid {
 				t.Fatalf("%q %+v: %v, want %s of %d", text, describe(options), err, want, count)
 			}
 			continue
@@ -369,7 +453,7 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 			if err != nil || !bytes.Equal(got, plain.octets) || !valid {
 				t.Fatalf("%q %+v: %v", text, describe(options), err)
 			}
-			if constraint, ok := parser.Violation(got); ok {
+			if constraint, ok := violation(parser, got); ok {
 				t.Fatalf("%q %+v: the octets read break %s", text, describe(options), constraint)
 			}
 			continue
@@ -383,21 +467,21 @@ func TestRandomOptionsAgainstASecondReading(t *testing.T) {
 	}
 }
 
-func describe(o octets.ParserOptions) string {
-	field := func(p *int) string {
+func describe(o octets.Options) string {
+	field := func(p *int64) string {
 		if p == nil {
 			return "unset"
 		}
-		return strconv.Itoa(*p)
+		return strconv.FormatInt(*p, 10)
 	}
 	return fmt.Sprintf("min %s, max %s, length %s", field(o.MinLength), field(o.MaxLength), field(o.Length))
 }
 
 // secondOptionsMake says whether options make a parser, by the README: none below 0 or above 128
 // MiB, a minimum not above the maximum, set or by default, and a length within both.
-func secondOptionsMake(o octets.ParserOptions) bool {
+func secondOptionsMake(o octets.Options) bool {
 	const mib = 1 << 20
-	value := func(p *int, unset int) int {
+	value := func(p *int64, unset int64) int64 {
 		if p == nil {
 			return unset
 		}
@@ -408,7 +492,7 @@ func secondOptionsMake(o octets.ParserOptions) bool {
 	if o.MaxLength == nil && o.Length != nil {
 		max = 128 * mib
 	}
-	for _, p := range []*int{o.MinLength, o.MaxLength, o.Length} {
+	for _, p := range []*int64{o.MinLength, o.MaxLength, o.Length} {
 		if p != nil && (*p < 0 || *p > 128*mib) {
 			return false
 		}
@@ -432,15 +516,15 @@ func secondCount(encoding octets.Encoding, text string) int {
 	return (codePoints(text) - pad) * spelling.width / 8
 }
 
-func secondJudge(o octets.ParserOptions, count int) string {
+func secondJudge(o octets.Options, count int) string {
 	const mib = 1 << 20
 	switch {
-	case o.MinLength != nil && count < *o.MinLength:
+	case o.MinLength != nil && int64(count) < *o.MinLength:
 		return "MinLength"
-	case o.MaxLength != nil && count > *o.MaxLength,
+	case o.MaxLength != nil && int64(count) > *o.MaxLength,
 		o.MaxLength == nil && o.Length == nil && count > 16*mib:
 		return "MaxLength"
-	case o.Length != nil && count != *o.Length:
+	case o.Length != nil && int64(count) != *o.Length:
 		return "Length"
 	}
 	return ""

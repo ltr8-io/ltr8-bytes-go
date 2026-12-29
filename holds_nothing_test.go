@@ -30,8 +30,8 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 		for _, fault := range faults {
 			texts = append(texts, key[:3]+fault+key[4:], key+fault+key, key[:3]+fault+key[3:])
 		}
-		one, many, wide := 1, 1000, 100000
-		parsers := map[string]octets.ParserOptions{
+		one, many, wide := int64(1), int64(1000), int64(100000)
+		parsers := map[string]octets.Options{
 			"Length":    {Length: &one},
 			"MinLength": {MinLength: &many},
 			"MaxLength": {MaxLength: &one},
@@ -39,10 +39,10 @@ func TestARefusalHoldsNothingOfTheText(t *testing.T) {
 		}
 		for _, text := range texts {
 			errs := []error{}
-			_, err := encoding.Parse(text)
+			_, err := standard(encoding).Parse(text)
 			errs = append(errs, err)
 			for _, options := range parsers {
-				parser, perr := octets.NewParser(encoding, options)
+				parser, perr := newFormat(encoding, options)
 				if perr != nil {
 					t.Fatal(perr)
 				}
@@ -124,7 +124,7 @@ func TestALimitCountsCodePointsAndNotBytes(t *testing.T) {
 		{"a lone byte", "\xff"}, {"a cut sequence", "\xe2\x82"}, {"a cut sequence of four", "\xf0\x9f\x98"},
 	} {
 		for _, m := range []int{0, 1, 3, 100} {
-			parser, err := octets.NewParser(octets.Base16, octets.ParserOptions{MaxLength: &m})
+			parser, err := newFormat(octets.Base16, octets.Options{MaxLength: new(int64(m))})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +138,7 @@ func TestALimitCountsCodePointsAndNotBytes(t *testing.T) {
 				if ok != tc.constraint {
 					t.Errorf("%s x %d, MaxLength %d: %v", character.name, tc.characters, m, err)
 				}
-				if ok && (refused.Constraint != octets.ConstraintMaxLength || refused.Count != tc.characters*4/8) {
+				if ok && (refused.Constraint != octets.ConstraintMaxLength || refused.Count != int64(tc.characters*4/8)) {
 					t.Errorf("%s x %d, MaxLength %d: %v, counts %d", character.name, tc.characters, m, refused, refused.Count)
 				}
 				if tc.constraint && parser.Valid(text) {
@@ -148,9 +148,9 @@ func TestALimitCountsCodePointsAndNotBytes(t *testing.T) {
 		}
 	}
 	// A minimum and an exact number, the same.
-	two := 2
+	two := int64(2)
 	for _, character := range []string{"é", "\U0001F600", "\xe2\x82"} {
-		parser, _ := octets.NewParser(octets.Base16, octets.ParserOptions{Length: &two})
+		parser, _ := newFormat(octets.Base16, octets.Options{Length: &two})
 		for characters, constraint := range map[int]bool{3: true, 4: false, 5: false, 7: true, 8: true} {
 			_, err := parser.Parse(strings.Repeat(character, characters))
 			if _, ok := err.(*octets.ConstraintError); ok != constraint {
@@ -171,7 +171,7 @@ func TestALengthRefusalStatesItsLengthInCodePoints(t *testing.T) {
 			quantum := quanta[encoding]
 			for _, characters := range []int{1, quantum - 1, quantum + 1, 3*quantum + 1, 1000*quantum + quantum - 1} {
 				text := strings.Repeat(character, characters)
-				_, err := encoding.Parse(text)
+				_, err := standard(encoding).Parse(text)
 				refused, ok := err.(*octets.SyntaxError)
 				if !ok || refused.Reason != octets.ReasonLength || refused.Index != -1 {
 					t.Fatalf("%q x %d: %v", character, characters, err)
@@ -181,7 +181,7 @@ func TestALengthRefusalStatesItsLengthInCodePoints(t *testing.T) {
 					t.Errorf("%q x %d: %q, want %q", character, characters, err.Error(), want)
 				}
 				// The same refusal from a parser whose limits count the text first.
-				parser, perr := octets.NewParser(encoding, octets.ParserOptions{MaxLength: new(1 << 27)})
+				parser, perr := newFormat(encoding, octets.Options{MaxLength: new(int64(1 << 27))})
 				if perr != nil {
 					t.Fatal(perr)
 				}
@@ -198,7 +198,7 @@ func TestALengthRefusalStatesItsLengthInCodePoints(t *testing.T) {
 		"A\u00e9\u00e9\u00e9\u00e9": "octets: the text's length, 5 code points, is not a whole number of quanta",
 		"AA\u00e9\u00e9":            "octets: no character of the alphabet at index 2",
 	} {
-		if _, err := octets.Base64.Parse(text); err == nil || err.Error() != want {
+		if _, err := octets.Standard.Parse(text); err == nil || err.Error() != want {
 			t.Errorf("%q: %v, want %q", text, err, want)
 		}
 	}
