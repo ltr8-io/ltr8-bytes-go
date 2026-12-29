@@ -487,6 +487,10 @@ policy in full.
 
 ## Origin
 
+This port is written to [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) and to the hub's
+documents, its [surface](https://github.com/ltr8-io/ltr8-bytes/blob/main/docs/surface.md) and its
+[differences](https://github.com/ltr8-io/ltr8-bytes/blob/main/docs/differences.md), and is held to
+the hub's [conformance suite](https://github.com/ltr8-io/ltr8-bytes/tree/main/conformance/cases).
 ltr8-bytes is written for [TSON](https://tson.io) (Typed Schema Object Notation), whose values
 include octets. It knows nothing of TSON and is useful without it.
 

@@ -151,15 +151,19 @@ Each is easy to break silently; the test that holds it is named.
 - **The length counts code points and an index counts bytes.** Each maximal subpart of an
   ill-formed sequence is one character, in a text that is no UTF-8, and the length is judged before
   any character (`TestLengthCountsCodePointsAndAnIndexCountsBytes`, `TestBytesThatAreNoUTF8`,
-  `TestTheSecondReadingCountsCodePointsAsTheLibraryDoes`). A limit counts code points and not bytes,
-  at the limit and either side, for a character of each width and each subpart
-  (`TestALimitCountsCodePointsAndNotBytes`). A byte that follows whole quanta of
+  `TestTheSecondReadingCountsCodePointsAsTheLibraryDoes`). An index and a count past a character
+  beyond U+FFFF and a part that is no UTF-8 are exact in every form, and a caller's refusal is
+  handed them (`TestAnIndexAndACountPastACharacterBeyondUFFFFAndOctetsThatAreNoUTF8`). A limit
+  counts code points and not bytes, at the limit and either side, for a character of each width
+  and each subpart (`TestALimitCountsCodePointsAndNotBytes`). A byte that follows whole quanta of
   base64 is a character of the next quantum and not the end of the text
   (`TestAByteAfterWholeQuantaIsNotTheEnd`).
 - **The default is 16 MiB of octets and the upper bound 128 MiB**, for each encoding, and one octet
-  more is refused (`TestTheDefaultAndTheUpperBound`). A `Length` needs no `MaxLength`
-  (`TestALengthNeedsNoMaxLength`), and with none admits up to 128 MiB, past which a text is refused
-  for the `MaxLength` (`TestALengthAloneAdmitsUpTo128MiB`).
+  more is refused; a `Length` with no `MaxLength` admits up to 128 MiB, past which a text is refused
+  for the `MaxLength`. Each size the hub's `docs/adding-a-port.md` states is read and written, or
+  refused with its constraint, its count and its bound, in each format, through every read and
+  write (`TestTheSizesTheHubStates`). A `Length` needs no `MaxLength`
+  (`TestALengthNeedsNoMaxLength`).
 - **`AllowMissingPadding` reads a base64 or base64url text whose last quantum is short of its
   padding, and only that**, by the hub's table, in every form, and is refused for base32 and base16
   (`TestMissingPadding`, `TestOptions`, `TestHub`); a second reading of the hub's rules holds it
@@ -177,7 +181,18 @@ Each is easy to break silently; the test that holds it is named.
   alone (`TestOptions`). The `*Format` beside the error is nil, and the zero `Format` panics in each
   of its methods (`TestOptions`, `TestZeroValues`). A format keeps none of the caller's pointers
   (`TestNothingOfTheCallerIsKept`), and its accessors make it again
-  (`TestTheAccessorsMakeTheFormatAgain`).
+  (`TestTheAccessorsMakeTheFormatAgain`). A read of octets keeps nothing of the array, and a write
+  changes nothing of its destination below its length (`TestAReadKeepsNothingOfTheArray`). What a
+  caller hands is not trusted: no octets, a nil array, a text that is no UTF-8, an error made by a
+  struct literal and a refusal that is a nil pointer each answer as the read or the write does,
+  and none panics (`TestWhatACallerHandsIsNotTrusted`).
+- **A format is safe for concurrent use**: goroutines that share one, of a caller's refusals among
+  them, answer what one alone does, and `go test -race` finds nothing; two formats of the same
+  options are two pointers (`TestAFormatIsSafeForConcurrentUse`).
+- **The checks do no refusal's work**: `Valid`, `ValidRange`, `ValidBytes`, `Writable` and
+  `WritableString` answer true exactly where the read or the write answers, over generated texts,
+  octets and options, and allocate nothing
+  (`TestTheChecksAnswerExactlyWhereTheReadsAndWritesDo`).
 - **A caller's refusal is handed what the shape says**: a read's the very string and its range, an
   index from the text's start, a write's the text and never the octets, a write's length no text
   (`TestACallersRefusalIsHandedWhatItSays`, `TestARefusalIsHandedTheVeryText`). It is called only

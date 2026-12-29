@@ -6,8 +6,7 @@ port; its patch is this port's own.
 ## Unreleased
 
 The parsers become a format, which reads and writes octets under one set of options, for
-ltr8-io/ltr8-io-standards#99, as the Java port's `BytesFormat` does. Against 1.0.0 it removes
-released names; each break is listed here.
+ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names; each break is listed here.
 
 What a caller of 1.0.0 loses:
 
