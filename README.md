@@ -474,6 +474,10 @@ GOARCH=386 go test ./...         # where an int has 32 bits; it runs on x86 alon
 go test -run '^$' -bench .       # the times and allocations of the section What it costs
 ```
 
+`hubsuite/` asks the library every case of the hub's suite, by the reader of version 3 of the
+family's case format, and its tests run the hub's own tools on `python3`, of 3.13 or later, or on
+the Python that `LTR8_HUB_TOOLS_PYTHON` names.
+
 ## Issues and contributions
 
 Every port of the project answers the same questions, and the ports agree on `MAJOR.MINOR`, and the
