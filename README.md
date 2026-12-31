@@ -16,7 +16,7 @@ It is the Go port of the ltr8-bytes project, one library in several languages, w
 is published at https://ltr8.io.
 
 ```
-go get ltr8.io/bytes@v1.0.0
+go get ltr8.io/bytes@v1.1.0
 ```
 
 ## Use
