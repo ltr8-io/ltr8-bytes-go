@@ -3,12 +3,11 @@
 What each version of `ltr8.io/bytes` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.1.0 - YYYY-MM-DD
 
 The parsers become a format, which reads and writes octets under one set of options, for
-ltr8-io/ltr8-io-standards#99. The suite's pin moves to ltr8-io/ltr8-bytes at `7fbb08b`, written
-to version 3 of the case format, which the shared reader of `hubsuite/` asks. Against 1.0.0 it
-removes released names; each break is listed here.
+ltr8-io/ltr8-io-standards#99. Against 1.0.0 it removes released names; each break is listed
+here.
 
 What a caller of 1.0.0 loses:
 
